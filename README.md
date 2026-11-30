@@ -1,6 +1,30 @@
 # Traffic Monitor
 
-A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application, and can record local usage history.
+A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app browses recorded TCP traffic by application and endpoint.
+
+## Browse history on Linux
+
+Use a current stable Rust toolchain, Node.js 22.12 or later (a supported LTS release), npm, and a graphical Linux session. Install a C toolchain, `pkg-config`, the SQLite development library, GTK 3, and WebKitGTK 4.1. On Debian or Ubuntu the main packages are `build-essential pkg-config libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev`. On Fedora install `gcc pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel`. See [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) for distribution-specific setup.
+
+From the repository root:
+
+```sh
+npm --prefix desktop ci
+npm --prefix desktop run tauri dev
+```
+
+To build and run the production executable:
+
+```sh
+npm --prefix desktop run tauri build -- --no-bundle -- --locked
+./desktop/src-tauri/target/release/traffic-monitor-desktop
+```
+
+The window opens the [default recorder database](#record-and-query-local-usage) read-only. Use **Open Database** to choose another recording and **Refresh** to see commits from a running recorder. To create the default database and start recording, run `cargo run --locked -- record` separately.
+
+Select an application in the tree, then expand it to select an endpoint. The arrow keys move and expand branches, and Enter or Space selects the focused row. The graph, tree and summary use the same UTC interval, including Start and excluding End. Drag across the graph or enter the start and end to narrow the interval. **All History** resets the view to the first through the last stored TCP delta. The **Last Hour** and **Last Day** presets end immediately after that last stored delta. Focus **Inspect Bucket** and use the arrow keys to inspect each bucket's exact bytes and mean rate.
+
+Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike. Interface history remains available through the CLI.
 
 ## Run locally
 
@@ -76,8 +100,7 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 ## Product direction
 
-1. Build a desktop window with a left application tree, central bandwidth graph and right selection summary. Keep selection and time range synchronized.
-2. Extend Linux application and endpoint accounting beyond TCP sockets.
-3. Share the UI and history model across platforms, with native collectors for Windows and macOS.
+1. Extend Linux application and endpoint accounting beyond TCP sockets.
+2. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).

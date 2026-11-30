@@ -1,0 +1,137 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Period = { from: number; to: number };
+export type Target =
+  | { kind: "all" }
+  | { kind: "app"; app: string | null }
+  | { kind: "endpoint"; app: string | null; remote: string };
+
+export type ByteCounts = { received: string | null; sent: string | null };
+export type Destination = ByteCounts & { app: string | null; remote: string };
+export type Bucket = ByteCounts & { from: number };
+export type History = {
+  path: string;
+  bounds: Period | null;
+  period: Period | null;
+  destinations: Destination[];
+  bucketSeconds: number;
+  buckets: Bucket[];
+};
+export type HistoryRequest = { path: string | null; period: Period | null; target: Target };
+export type ReadError = { kind: "missing"; path: string } | { kind: "read"; message: string };
+
+export const ALL: Target = { kind: "all" };
+export const directions = ["received", "sent"] as const;
+export const directionLabel = { received: "Received", sent: "Sent" };
+
+export function readHistory(request: HistoryRequest) {
+  return invoke<History>("read_history", request);
+}
+
+export function readError(error: unknown): ReadError {
+  if (typeof error === "object" && error && "kind" in error &&
+      (error.kind === "read" || error.kind === "missing")) {
+    return error as ReadError;
+  }
+  return { kind: "read", message: String(error) };
+}
+
+export function targetKey(target: Target) {
+  switch (target.kind) {
+    case "all": return "all";
+    case "app": return JSON.stringify([target.app]);
+    case "endpoint": return JSON.stringify([target.app, target.remote]);
+  }
+}
+
+export function appName(app: string | null) {
+  if (app === null) return "Unattributed";
+  return app === "Unattributed" ? "“Unattributed”" : app;
+}
+
+export function targetName(target: Target) {
+  switch (target.kind) {
+    case "all": return "All observed TCP traffic";
+    case "app": return appName(target.app);
+    case "endpoint": return target.remote;
+  }
+}
+
+export function destinationsFor(destinations: Destination[], target: Target) {
+  return destinations.filter((row) => target.kind === "all" ||
+    (target.app === row.app && (target.kind === "app" || target.remote === row.remote)));
+}
+
+export function byApplication(destinations: Destination[]) {
+  const groups = new Map<string | null, Destination[]>();
+  for (const row of destinations) {
+    const group = groups.get(row.app);
+    if (group) group.push(row);
+    else groups.set(row.app, [row]);
+  }
+  return groups;
+}
+
+export function sumBytes(rows: ByteCounts[]): ByteCounts {
+  const total = (direction: keyof ByteCounts) => {
+    let value: bigint | null = null;
+    for (const row of rows) {
+      const bytes = row[direction];
+      if (bytes !== null) value = (value ?? 0n) + BigInt(bytes);
+    }
+    return value?.toString() ?? null;
+  };
+  return { received: total("received"), sent: total("sent") };
+}
+
+export function volume(bytes: ByteCounts) {
+  return BigInt(bytes.received ?? 0) + BigInt(bytes.sent ?? 0);
+}
+
+const whole = new Intl.NumberFormat(undefined, { useGrouping: true });
+export const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const rateDecimal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
+const smallRate = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 3 });
+export function formatRate(value: number) {
+  return (value > 0 && value < 0.001 ? smallRate : rateDecimal).format(value);
+}
+const date = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+const time = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+const shortDate = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
+});
+
+export function dateTime(seconds: number) { return date.format(seconds * 1000); }
+export function axisTime(seconds: number, duration: number) {
+  return (duration < 86400 ? time : shortDate).format(seconds * 1000);
+}
+
+export function dateInput(seconds: number) {
+  return new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+export function parseDateInput(value: string) {
+  const clean = value.trim().replace("T", " ");
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(clean)) return null;
+  const seconds = Date.parse(clean.replace(" ", "T") + "Z") / 1000;
+  return Number.isFinite(seconds) && seconds >= 0 && dateInput(seconds) === clean ? seconds : null;
+}
+
+export function exactBytes(bytes: string | null) {
+  return bytes === null ? "Unavailable" : `${whole.format(BigInt(bytes))}\u00a0B`;
+}

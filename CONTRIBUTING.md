@@ -14,6 +14,17 @@ cargo test --locked
 
 Inspect the branch diff against main. For local work, switch to main and use `git merge --ff-only <branch>` when the change is ready. If main has advanced, integrate its changes on the topic branch and rerun checks before merging. With a shared remote, use a reviewed pull request targeting main.
 
+For desktop changes, also run:
+
+```sh
+cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+npm --prefix desktop ci
+npm --prefix desktop run typecheck
+npm --prefix desktop run tauri build -- --no-bundle -- --locked
+```
+
+Run the resulting Linux executable and check the affected interactions against a temporary recording.
+
 ## Flags and releases
 
 Use a Cargo feature for an optional compiled capability. Keep experimental collectors opt-in and exercise both default and enabled builds. Use a runtime flag for an operator choice such as selecting an interface. Document defaults and removal criteria when introducing a flag. The baseline has no optional features or CLI flags.
