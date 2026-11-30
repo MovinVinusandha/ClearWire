@@ -1,1 +1,9 @@
 /target/
+
+# Local usage history and SQLite sidecars
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

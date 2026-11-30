@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
+    ffi::CString,
     fs::{self, File},
     io,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
@@ -8,6 +9,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+use crate::history::{AppDelta, Bytes, Recorder, Result};
 
 // Linux UAPI: linux/{netlink,sock_diag,inet_diag,tcp}.h and net/tcp_states.h.
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
@@ -296,16 +299,7 @@ pub fn run() -> io::Result<()> {
             }
             Err(error) => return Err(error),
         };
-        let mut owners: HashMap<_, _> = sockets
-            .values()
-            .filter(|s| s.inode != 0)
-            .map(|s| (s.inode, None))
-            .collect();
-        if !owners.is_empty() {
-            if let Err(error) = find_owners(Path::new("/proc"), &mut owners) {
-                eprintln!("TCP socket ownership unavailable via /proc: {error}");
-            }
-        }
+        let owners = sample_owners(&sockets);
         println!(
             "\nTCP sockets at {:.1}s (socket-lifetime bytes)",
             (sample - started).as_secs_f64()
@@ -334,10 +328,176 @@ pub fn run() -> io::Result<()> {
     }
 }
 
+fn sample_owners(sockets: &BTreeMap<u64, Socket>) -> HashMap<u32, Option<Owner>> {
+    let mut owners: HashMap<_, _> = sockets
+        .values()
+        .filter(|s| s.inode != 0)
+        .map(|s| (s.inode, None))
+        .collect();
+    if !owners.is_empty() {
+        if let Err(error) = find_owners(Path::new("/proc"), &mut owners) {
+            eprintln!("TCP socket ownership unavailable via /proc: {error}");
+        }
+    }
+    owners
+}
+
+fn app_deltas<'a>(
+    previous: &'a BTreeMap<u64, Socket>,
+    current: &'a BTreeMap<u64, Socket>,
+    owners: &'a HashMap<u32, Option<Owner>>,
+) -> impl Iterator<Item = AppDelta<'a>> {
+    current.iter().filter_map(|(cookie, socket)| {
+        // INET_DIAG_NOCOOKIE means the kernel did not supply a usable identity.
+        if *cookie == u64::MAX {
+            return None;
+        }
+        let old = previous.get(cookie)?;
+        let bytes = Bytes::delta((old.received, old.sent), (socket.received, socket.sent))?;
+        let app = owners
+            .get(&socket.inode)
+            .and_then(Option::as_ref)
+            .map(|owner| owner.name.as_str());
+        Some(AppDelta {
+            app,
+            remote: socket.remote,
+            bytes,
+        })
+    })
+}
+
+type Interfaces = BTreeMap<String, (u32, u64, u64)>;
+
+fn interface_snapshot() -> io::Result<Interfaces> {
+    Ok(crate::snapshot()?
+        .into_iter()
+        .filter_map(|(name, (rx, tx))| {
+            let c_name = CString::new(name.as_bytes()).ok()?;
+            // SAFETY: c_name is a valid, NUL-terminated string for the duration of the call.
+            let index = unsafe { libc::if_nametoindex(c_name.as_ptr()) };
+            (index != 0).then_some((name, (index, rx, tx)))
+        })
+        .collect())
+}
+
+fn interface_deltas<'a>(
+    previous: &'a Interfaces,
+    current: &'a Interfaces,
+) -> impl Iterator<Item = (&'a str, Bytes)> {
+    current.iter().filter_map(|(name, &(index, rx, tx))| {
+        let &(old_index, old_rx, old_tx) = previous.get(name)?;
+        if index != old_index {
+            return None;
+        }
+        let bytes = Bytes::delta((Some(old_rx), Some(old_tx)), (Some(rx), Some(tx)))?;
+        Some((name.as_str(), bytes))
+    })
+}
+
+pub fn record(mut recorder: Recorder) -> Result<()> {
+    let mut previous_sockets = BTreeMap::new();
+    let mut previous_interfaces = BTreeMap::new();
+    loop {
+        let started = Instant::now();
+        let sockets = match snapshot() {
+            Ok(sockets) => sockets,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                eprintln!("Skipping interrupted TCP socket sample: {error}");
+                BTreeMap::new()
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let interfaces = interface_snapshot()?;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+            .try_into()?;
+        let owners = sample_owners(&sockets);
+        recorder.write(
+            timestamp,
+            app_deltas(&previous_sockets, &sockets, &owners),
+            interface_deltas(&previous_interfaces, &interfaces),
+        )?;
+        previous_sockets = sockets;
+        previous_interfaces = interfaces;
+        thread::sleep(Duration::from_secs(1).saturating_sub(started.elapsed()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{os::unix::fs::symlink, time::SystemTime};
+
+    #[test]
+    fn attributes_only_consecutive_socket_deltas_by_cookie() {
+        let socket = |inode, received, sent| Socket {
+            inode,
+            local: "127.0.0.1:50000".parse().unwrap(),
+            remote: "127.0.0.1:18080".parse().unwrap(),
+            received,
+            sent,
+        };
+        let before = BTreeMap::from([
+            (1, socket(42, Some(4000), Some(80))),
+            (2, socket(0, Some(40), Some(90))),
+            (u64::MAX, socket(0, Some(1), Some(1))),
+        ]);
+        let after = BTreeMap::from([
+            (1, socket(42, Some(4500), None)),
+            (2, socket(0, Some(70), Some(3))),
+            (3, socket(43, Some(8000), Some(200))),
+            (u64::MAX, socket(0, Some(10), Some(10))),
+        ]);
+        let owners = HashMap::from([(
+            42,
+            Some(Owner {
+                pid: 12,
+                name: "curl".to_owned(),
+            }),
+        )]);
+        assert_eq!(app_deltas(&BTreeMap::new(), &before, &owners).count(), 0);
+        let deltas: Vec<_> = app_deltas(&before, &after, &owners).collect();
+        assert_eq!(deltas.len(), 2);
+        assert_eq!(deltas[0].app, Some("curl"));
+        assert_eq!(deltas[0].remote, after[&1].remote);
+        assert_eq!(
+            Some(&deltas[0].bytes),
+            Bytes::delta((Some(0), None), (Some(500), None)).as_ref()
+        );
+        assert_eq!(deltas[1].app, None);
+        assert_eq!(
+            Some(&deltas[1].bytes),
+            Bytes::delta((Some(0), None), (Some(30), None)).as_ref()
+        );
+
+        let recovered = BTreeMap::from([(1, socket(42, Some(4500), Some(85)))]);
+        assert_eq!(app_deltas(&after, &recovered, &owners).count(), 0);
+        let reconnect = BTreeMap::from([(4, socket(43, Some(9000), Some(250)))]);
+        assert_eq!(app_deltas(&recovered, &reconnect, &owners).count(), 0);
+        assert_eq!(app_deltas(&BTreeMap::new(), &recovered, &owners).count(), 0);
+    }
+
+    #[test]
+    fn interfaces_baseline_on_arrival_and_keep_the_other_direction_on_reset() {
+        let before = Interfaces::from([
+            ("lo".to_owned(), (1, 100, 200)),
+            ("eth0".to_owned(), (2, 10, 20)),
+        ]);
+        let after = Interfaces::from([
+            ("lo".to_owned(), (1, 10, 214)),
+            ("eth0".to_owned(), (3, 500, 600)),
+            ("wg0".to_owned(), (4, 900, 800)),
+        ]);
+        assert_eq!(interface_deltas(&Interfaces::new(), &before).count(), 0);
+        assert_eq!(
+            interface_deltas(&before, &after).collect::<Vec<_>>(),
+            vec![(
+                "lo",
+                Bytes::delta((None, Some(0)), (None, Some(14))).unwrap()
+            )]
+        );
+    }
 
     #[test]
     fn decodes_ipv6_and_distinguishes_missing_counters_from_zero() {

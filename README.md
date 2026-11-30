@@ -1,6 +1,6 @@
 # Traffic Monitor
 
-A Linux-first desktop network monitor in early development. The Rust CLI shows interface traffic and can sample TCP connections by application.
+A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application, and can record local usage history.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ The collector reads IPv4 and IPv6 socket diagnostics through Linux `NETLINK_SOCK
 
 For process names, the collector matches socket inodes against accessible `/proc/<pid>/fd` links and reads `/proc/<pid>/comm`. A socket is shown as `Unattributed` if its owner exits, lies outside the visible PID namespace, or is hidden by permissions such as another user's restricted descriptors. Its measured bytes still appear.
 
-The view covers established sockets and connected teardown states before TIME_WAIT. A connection that opens and closes between polls can be missed, and a disappearing socket's final bytes may never be sampled. Rows are rebuilt every sample. UDP, completed-connection history and other network namespaces are outside this mode.
+The view covers established sockets and connected teardown states before TIME_WAIT. A connection that opens and closes between polls can be missed, and a disappearing socket's final bytes may never be sampled. Rows are rebuilt every sample. UDP and sockets in other network namespaces are outside this view.
 
 ### Reproduce a local download
 
@@ -45,11 +45,39 @@ Start `cargo run --locked -- --apps` in one terminal. With Python 3 and curl ins
 
 Look for the `curl` row with remote endpoint `127.0.0.1:18080`. Its received bytes grow as the response arrives. The server row has that address in the local column. The last sampled total can differ from curl's final body size because the TCP counter includes response headers and the socket can close between polls.
 
+## Record and query local usage
+
+The Linux build uses the system SQLite library. Install its development package and `pkg-config` before building. Recording is opt-in. Run `cargo run --locked -- record` and press Ctrl+C to stop. Both live modes continue to work without opening a history database.
+
+The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. Both commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions. Run one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. The database grows as long as recording continues.
+
+For a temporary test, run the following and start the loopback download above in a second terminal while the recorder is running. After the download, press Ctrl+C in the recorder terminal and run the history queries there.
+
+```sh
+work=$(mktemp -d)
+db="$work/usage.sqlite3"
+from=$(date +%s)
+cargo run --locked -- record --db "$db"
+# After stopping the recorder
+to=$(($(date +%s) + 1))
+cargo run --locked -- history --db "$db" --from "$from" --to "$to"
+cargo run --locked -- history --db "$db" --from "$from" --to "$to" --interface lo
+```
+
+The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application and remote IP and port, including the IPv6 scope when present. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
+
+The application key is the Linux process name from `/proc/<pid>/comm` at the newer sample, using the lowest visible owning PID for a shared socket. Successive processes with the same name share one history group. Distinct programs with the same name, including names truncated by Linux, also share that group. Sockets with no resolvable owner are saved under `Unattributed`.
+
+### Recording coverage
+
+The recorder polls about once a second and uses the first reading of each socket cookie as a baseline. It also starts a new baseline after a recorder restart, a missed socket sample, a reconnect with a new cookie, or a missing or decreased counter in that direction. Traffic during these gaps, before the first sample, or after the last sample is absent from socket history. Short connections can escape socket polling entirely. An interrupted diagnostic dump breaks socket continuity while interface collection continues. A fatal diagnostic error stops recording and keeps previously committed samples.
+
+Use `--interface NAME` to query separate interface deltas by name. Each interface starts with a baseline. A different interface index under the same name starts a new baseline as well. Interface data includes traffic that socket polling missed, UDP, packet overhead and other traffic visible to the interface. Choose one interface for a transfer that crosses a VPN and its underlying device to avoid counting the same traffic twice. Loopback increments both interface directions for the same packets. Application and interface totals use different counters and their sampling windows can differ slightly.
+
 ## Product direction
 
-1. Extend Linux application and endpoint accounting beyond live TCP sockets.
-2. Store per-application and destination history locally.
-3. Build a desktop window with a left application tree, central bandwidth graph and right selection summary. Keep selection and time range synchronized.
-4. Share the UI and history model across platforms, with native collectors for Windows and macOS.
+1. Build a desktop window with a left application tree, central bandwidth graph and right selection summary. Keep selection and time range synchronized.
+2. Extend Linux application and endpoint accounting beyond TCP sockets.
+3. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).

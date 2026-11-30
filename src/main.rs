@@ -5,7 +5,13 @@ use std::{
 };
 
 #[cfg(target_os = "linux")]
+mod history;
+#[cfg(target_os = "linux")]
 mod linux_apps;
+
+const USAGE: &str = "usage: traffic-monitor [--apps]
+       traffic-monitor record [--db PATH]
+       traffic-monitor history --from UNIX_SECONDS --to UNIX_SECONDS [--interface NAME] [--db PATH]";
 
 fn counters(input: &str) -> io::Result<BTreeMap<String, (u64, u64)>> {
     input
@@ -45,20 +51,23 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-fn run() -> io::Result<()> {
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     match args.next() {
-        None => interfaces(),
+        None => Ok(interfaces()?),
         Some(arg) if arg == "--apps" && args.next().is_none() => {
             #[cfg(target_os = "linux")]
-            return linux_apps::run();
+            return Ok(linux_apps::run()?);
             #[cfg(not(target_os = "linux"))]
-            return Err(io::Error::other("--apps requires Linux"));
+            return Err(io::Error::other("--apps requires Linux").into());
         }
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: traffic-monitor [--apps]",
-        )),
+        Some(arg) if (arg == "--help" || arg == "-h") && args.next().is_none() => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        Some(arg) if arg == "record" || arg == "history" => history::run(arg == "record", args),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE).into()),
     }
 }
 
