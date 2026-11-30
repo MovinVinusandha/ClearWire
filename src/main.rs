@@ -4,6 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
+mod linux_apps;
+
 fn counters(input: &str) -> io::Result<BTreeMap<String, (u64, u64)>> {
     input
         .lines()
@@ -34,7 +37,32 @@ fn snapshot() -> io::Result<BTreeMap<String, (u64, u64)>> {
     counters(&fs::read_to_string("/proc/net/dev")?)
 }
 
-fn main() -> io::Result<()> {
+fn main() -> std::process::ExitCode {
+    if let Err(error) = run() {
+        eprintln!("traffic-monitor: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+fn run() -> io::Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    match args.next() {
+        None => interfaces(),
+        Some(arg) if arg == "--apps" && args.next().is_none() => {
+            #[cfg(target_os = "linux")]
+            return linux_apps::run();
+            #[cfg(not(target_os = "linux"))]
+            return Err(io::Error::other("--apps requires Linux"));
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: traffic-monitor [--apps]",
+        )),
+    }
+}
+
+fn interfaces() -> io::Result<()> {
     let mut previous = snapshot()?;
     let mut start = Instant::now();
     println!("Interface   Receive KiB/s   Send KiB/s   Received MiB   Sent MiB");
