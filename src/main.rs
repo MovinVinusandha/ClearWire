@@ -5,7 +5,7 @@ use std::{
 };
 
 #[cfg(target_os = "linux")]
-mod history;
+use traffic_monitor::history;
 #[cfg(target_os = "linux")]
 mod linux_apps;
 
@@ -66,8 +66,66 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
         #[cfg(target_os = "linux")]
-        Some(arg) if arg == "record" || arg == "history" => history::run(arg == "record", args),
+        Some(arg) if arg == "record" || arg == "history" => history_command(arg == "record", args),
         _ => Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE).into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn history_command(
+    record: bool,
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+) -> history::Result<()> {
+    use history::{default_path, write_history, Recorder};
+    use std::{fs::DirBuilder, os::unix::fs::DirBuilderExt, path::PathBuf};
+
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, USAGE);
+    let mut database = None;
+    let mut from = None;
+    let mut to = None;
+    let mut interface = None;
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .filter(|arg| !arg.is_empty())
+            .ok_or_else(invalid)?;
+        let text = || value.to_str().ok_or_else(invalid);
+        match flag.to_str() {
+            Some("--db") if database.is_none() => database = Some(PathBuf::from(value)),
+            Some("--from") if !record && from.is_none() => {
+                from = Some(text()?.parse::<i64>().map_err(|_| invalid())?);
+            }
+            Some("--to") if !record && to.is_none() => {
+                to = Some(text()?.parse::<i64>().map_err(|_| invalid())?);
+            }
+            Some("--interface") if !record && interface.is_none() => {
+                interface = Some(text()?.to_owned());
+            }
+            _ => return Err(invalid().into()),
+        }
+    }
+    let use_default = database.is_none();
+    let path = match database {
+        Some(path) => path,
+        None => default_path()?,
+    };
+    let path = std::path::absolute(path)?;
+    if record {
+        if use_default {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(path.parent().unwrap())?;
+        }
+        let recorder = Recorder::open(&path)?;
+        eprintln!("Recording usage to {}", path.display());
+        return linux_apps::record(recorder);
+    }
+    match (from, to) {
+        (Some(from), Some(to)) if from >= 0 && from < to => {
+            write_history(&path, from, to, interface.as_deref(), io::stdout().lock())
+        }
+        _ => Err(invalid().into()),
     }
 }
 

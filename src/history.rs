@@ -1,10 +1,9 @@
 use std::{
     env,
-    ffi::OsString,
-    fs::{DirBuilder, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Write},
     net::SocketAddr,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -14,8 +13,8 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Bytes {
-    received: Option<u64>,
-    sent: Option<u64>,
+    pub received: Option<u64>,
+    pub sent: Option<u64>,
 }
 
 impl Bytes {
@@ -48,7 +47,7 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Self> {
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -120,7 +119,140 @@ impl Recorder {
     }
 }
 
-fn query(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Range {
+    from: i64,
+    to: i64,
+}
+
+impl Range {
+    pub fn new(from: i64, to: i64) -> io::Result<Self> {
+        if from < 0 || from >= to {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "start must be a nonnegative Unix time before end",
+            ));
+        }
+        Ok(Self { from, to })
+    }
+
+    pub fn from(self) -> i64 {
+        self.from
+    }
+
+    pub fn to(self) -> i64 {
+        self.to
+    }
+}
+
+pub enum Selection<'a> {
+    All,
+    App(Option<&'a str>),
+    Endpoint(Option<&'a str>, &'a str),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub app: Option<String>,
+    pub remote: String,
+    pub bytes: Bytes,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Bucket {
+    pub from: i64,
+    pub bytes: Bytes,
+}
+
+pub struct Snapshot {
+    pub bounds: Option<Range>,
+    pub period: Option<Range>,
+    pub destinations: Vec<Destination>,
+    pub bucket_seconds: i64,
+    pub buckets: Vec<Bucket>,
+}
+
+const APPLICATION_TOTALS: &str = "SELECT app, remote, SUM(received), SUM(sent) FROM app_usage
+     WHERE sampled_at >= ?1 AND sampled_at < ?2
+     GROUP BY app, remote ORDER BY app, remote";
+
+fn application_totals(db: &Connection, range: Range) -> rusqlite::Result<Vec<Destination>> {
+    let mut statement = db.prepare(APPLICATION_TOTALS)?;
+    let rows = statement.query_map(params![range.from, range.to], |row| {
+        Ok(Destination {
+            app: row.get(0)?,
+            remote: row.get(1)?,
+            bytes: Bytes {
+                received: row.get(2)?,
+                sent: row.get(3)?,
+            },
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> Result<Snapshot> {
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // Keep the bounds, tree and graph on the same committed version during recording.
+    let view = db.transaction()?;
+    let (first, last): (Option<i64>, Option<i64>) = view.query_row(
+        "SELECT (SELECT MIN(sampled_at) FROM app_usage),
+                (SELECT MAX(sampled_at) FROM app_usage)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let bounds = first
+        .zip(last)
+        .map(|(first, last)| Range::new(first, last.saturating_add(1)))
+        .transpose()?;
+    let period = period.or(bounds);
+    let Some(range) = period else {
+        return Ok(Snapshot {
+            bounds,
+            period,
+            destinations: Vec::new(),
+            bucket_seconds: 1,
+            buckets: Vec::new(),
+        });
+    };
+    let destinations = application_totals(&view, range)?;
+    let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
+    let (filter, app, remote) = match selection {
+        Selection::All => (0, None, None),
+        Selection::App(app) => (1, app, None),
+        Selection::Endpoint(app, remote) => (2, app, Some(remote)),
+    };
+    let mut statement = view.prepare(
+        "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
+         FROM app_usage
+         WHERE sampled_at >= ?1 AND sampled_at < ?2
+           AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR remote = ?6)
+         GROUP BY bucket ORDER BY bucket",
+    )?;
+    let buckets = statement
+        .query_map(
+            params![range.from, range.to, bucket_seconds, filter, app, remote],
+            |row| {
+                Ok(Bucket {
+                    from: row.get(0)?,
+                    bytes: Bytes {
+                        received: row.get(1)?,
+                        sent: row.get(2)?,
+                    },
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Snapshot {
+        bounds,
+        period,
+        destinations,
+        bucket_seconds,
+        buckets,
+    })
+}
+
+pub fn write_history(
     path: &Path,
     from: i64,
     to: i64,
@@ -128,47 +260,46 @@ fn query(
     mut out: impl Write,
 ) -> Result<()> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let sql = if interface.is_some() {
-        "SELECT interface, NULL, SUM(received), SUM(sent) FROM interface_usage
-         WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?3 GROUP BY interface"
-    } else {
-        "SELECT app, remote, SUM(received), SUM(sent) FROM app_usage
-         WHERE sampled_at >= ?1 AND sampled_at < ?2
-         GROUP BY app, remote ORDER BY app, remote"
+    let display = |value: Option<u64>| {
+        value.map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
     };
-    let mut statement = db.prepare(sql)?;
-    let mut rows = if let Some(interface) = interface {
-        statement.query(params![from, to, interface])?
-    } else {
-        statement.query(params![from, to])?
-    };
-    let columns = if interface.is_some() {
-        "Interface"
-    } else {
-        "Application\tRemote destination"
-    };
-    writeln!(out, "{columns}\tReceived B\tSent B")?;
-    while let Some(row) = rows.next()? {
-        let name: Option<String> = row.get(0)?;
-        let remote: Option<String> = row.get(1)?;
-        let name = match name.as_deref() {
+    if let Some(interface) = interface {
+        let mut statement = db.prepare(
+            "SELECT SUM(received), SUM(sent) FROM interface_usage
+             WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?3 GROUP BY interface",
+        )?;
+        let mut rows = statement.query(params![from, to, interface])?;
+        writeln!(out, "Interface\tReceived B\tSent B")?;
+        if let Some(row) = rows.next()? {
+            writeln!(
+                out,
+                "{interface}\t{}\t{}",
+                display(row.get(0)?),
+                display(row.get(1)?)
+            )?;
+        }
+        return Ok(());
+    }
+    let destinations = application_totals(&db, Range::new(from, to)?)?;
+    writeln!(out, "Application\tRemote destination\tReceived B\tSent B")?;
+    for row in destinations {
+        let name = match row.app.as_deref() {
             None => "Unattributed",
-            Some("Unattributed") if remote.is_some() => "\"Unattributed\"",
+            Some("Unattributed") => "\"Unattributed\"",
             Some(name) => name,
         };
-        let display = |value: Option<i64>| {
-            value.map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
-        };
-        write!(out, "{name}")?;
-        if let Some(remote) = remote {
-            write!(out, "\t{remote}")?;
-        }
-        writeln!(out, "\t{}\t{}", display(row.get(2)?), display(row.get(3)?))?;
+        writeln!(
+            out,
+            "{name}\t{}\t{}\t{}",
+            row.remote,
+            display(row.bytes.received),
+            display(row.bytes.sent)
+        )?;
     }
     Ok(())
 }
 
-fn default_path() -> io::Result<PathBuf> {
+pub fn default_path() -> io::Result<PathBuf> {
     let state = env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -179,57 +310,6 @@ fn default_path() -> io::Result<PathBuf> {
         })
         .ok_or_else(|| io::Error::other("set XDG_STATE_HOME or specify --db PATH"))?;
     Ok(state.join("traffic-monitor/usage.sqlite3"))
-}
-
-pub fn run(record: bool, mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, crate::USAGE);
-    let mut database = None;
-    let mut from = None;
-    let mut to = None;
-    let mut interface = None;
-    while let Some(flag) = args.next() {
-        let value = args
-            .next()
-            .filter(|arg| !arg.is_empty())
-            .ok_or_else(invalid)?;
-        let text = || value.to_str().ok_or_else(invalid);
-        match flag.to_str() {
-            Some("--db") if database.is_none() => database = Some(PathBuf::from(value)),
-            Some("--from") if !record && from.is_none() => {
-                from = Some(text()?.parse::<i64>().map_err(|_| invalid())?);
-            }
-            Some("--to") if !record && to.is_none() => {
-                to = Some(text()?.parse::<i64>().map_err(|_| invalid())?);
-            }
-            Some("--interface") if !record && interface.is_none() => {
-                interface = Some(text()?.to_owned());
-            }
-            _ => return Err(invalid().into()),
-        }
-    }
-    let use_default = database.is_none();
-    let path = match database {
-        Some(path) => path,
-        None => default_path()?,
-    };
-    let path = std::path::absolute(path)?;
-    if record {
-        if use_default {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(path.parent().unwrap())?;
-        }
-        let recorder = Recorder::open(&path)?;
-        eprintln!("Recording usage to {}", path.display());
-        return crate::linux_apps::record(recorder);
-    }
-    match (from, to) {
-        (Some(from), Some(to)) if from >= 0 && from < to => {
-            query(&path, from, to, interface.as_deref(), io::stdout().lock())
-        }
-        _ => Err(invalid().into()),
-    }
 }
 
 #[cfg(test)]
@@ -299,10 +379,8 @@ mod tests {
                     .into_iter(),
                 )
                 .is_err());
-            drop(recorder);
-
             let mut output = Vec::new();
-            query(&path, 10, 12, None, &mut output)?;
+            write_history(&path, 10, 12, None, &mut output)?;
             assert_eq!(
                 String::from_utf8(output)?,
                 concat!(
@@ -313,11 +391,63 @@ mod tests {
                 )
             );
             let mut output = Vec::new();
-            query(&path, 10, 12, Some("lo"), &mut output)?;
+            write_history(&path, 10, 12, Some("lo"), &mut output)?;
             assert_eq!(
                 String::from_utf8(output)?,
                 "Interface\tReceived B\tSent B\nlo\t140\t140\n"
             );
+
+            // The recorder still owns its lock. Match both parts of the
+            // destination key and preserve SQL NULL and measured zero.
+            let period = Range::new(10, 12)?;
+            let endpoint = browse(
+                &path,
+                Some(period),
+                Selection::Endpoint(Some("curl"), remote),
+            )?;
+            assert_eq!(endpoint.bounds, Some(Range::new(10, 13)?));
+            assert_eq!(endpoint.period, Some(period));
+            assert_eq!(endpoint.bucket_seconds, 1);
+            let received: u64 = endpoint
+                .buckets
+                .iter()
+                .filter_map(|row| row.bytes.received)
+                .sum();
+            let sent: u64 = endpoint
+                .buckets
+                .iter()
+                .filter_map(|row| row.bytes.sent)
+                .sum();
+            assert_eq!((received, sent), (250, 6));
+            let app = browse(&path, Some(period), Selection::App(Some("curl")))?;
+            assert_eq!(
+                app.buckets[0].bytes,
+                Bytes {
+                    received: Some(100),
+                    sent: Some(5)
+                }
+            );
+            let unattributed = browse(&path, Some(period), Selection::Endpoint(None, remote))?;
+            assert_eq!(
+                unattributed.buckets[0].bytes,
+                Bytes {
+                    received: Some(10),
+                    sent: None
+                }
+            );
+            assert_eq!(unattributed.buckets.len(), 1);
+            let wide = browse(&path, Some(Range::new(10, 251)?), Selection::All)?;
+            assert_eq!(wide.bucket_seconds, 3);
+            assert_eq!(wide.buckets.len(), 1);
+            assert_eq!(
+                wide.buckets[0].bytes,
+                Bytes {
+                    received: Some(460),
+                    sent: Some(14)
+                }
+            );
+            let empty = browse(&path, Some(Range::new(13, 14)?), Selection::All)?;
+            assert!(empty.destinations.is_empty() && empty.buckets.is_empty());
             Ok(())
         })();
         std::fs::remove_file(path)?;
