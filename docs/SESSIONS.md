@@ -47,3 +47,13 @@ Verified tree search, arrow-key expansion, keyboard selection, visible focus, bu
 Passed root and desktop Rust formatting and Clippy, the six locked root tests, the locked CLI build and help check, npm clean install and TypeScript checks, the locked Tauri production build, and `git diff --check`.
 
 The recorder stores changes to TCP counters, so a blank bucket can indicate idle traffic or missing samples. This milestone verified native Linux/X11 and isolated loopback. Next, measure query and tree responsiveness with a long, high-cardinality recording while the recorder continues writing.
+
+## 2026-11-30 · Light desktop redesign
+
+Redesigned the desktop UI on `feat/desktop-history-ui` with continuous light panes and a compact application source list. Sampled the supplied light reference's ivory, neutral gray, lavender-pink, and sky-blue tones. Kept the bandwidth graph central, added a recorded-bucket overview that zooms to the peak, and moved precise UTC limits and presets into a keyboard-accessible popover. The summary shows readable units and exact bytes together. The Tauri commands, SQLite schema, and CLI paths are unchanged.
+
+Installed the project-local Frontend Design and shadcn skills, used shadcn's popover and field guidance with native HTML, and reviewed the changed frontend against Web Design Guidelines. Visually checked the production window at 1,360 × 900, 960 × 520, and 700 × 600. The compact comparison uses the existing 520 px native minimum height. The narrow layout stacks the graph and scrollable summary while keeping the source list and its footer visible.
+
+The Linux/X11 native check used a temporary synthetic history with multiple applications, shared endpoints, gaps, and a visible spike. The CLI, native summary, and sum of every inspected graph bucket agreed for `curl` at `203.0.113.48:443` over `[1796030280, 1796030503)`: **19,120,185 B sent** and **55,907,062 B received**. Verified keyboard selection, expansion, focus, search, independent scrolling, popover entry and Escape, drag and peak zoom, presets and reset, selection after refresh, measured zero and unavailable counters, and empty, missing, and corrupt histories. The native picker opened a second read-only database.
+
+Passed TypeScript checks, a locked Tauri production build, root and desktop Rust formatting, root Clippy, all six locked Rust tests, and `git diff --check`. The redesign and skill installs are on the feature branch pending follow-up on the reported issues. Next, reproduce those issues once details are available and repeat the accessibility review with a Linux screen reader on the desktop build.

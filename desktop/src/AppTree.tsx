@@ -1,42 +1,55 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { ALL, appName, byApplication, targetKey, targetName, type Destination, type Target } from "./history";
+import {
+  ALL, appName, byApplication, directions, sumBytes, targetKey, targetName,
+  type ByteCounts, type Destination, type Target,
+} from "./history";
 
-type Node = { target: Target; key: string; parent: string | null; level: number; children: boolean };
+type Node = {
+  target: Target; key: string; parent: string | null; level: number; children: boolean; bytes?: ByteCounts;
+};
 type Props = {
   destinations: Destination[];
   selection: Target;
   expanded: Set<string>;
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
+  toolbar: ReactNode;
+  footer: ReactNode;
 };
 
-export function AppTree({ destinations, selection, expanded, onToggle, onSelect }: Props) {
+export function AppTree({ destinations, selection, expanded, onToggle, onSelect, toolbar, footer }: Props) {
   const [search, setSearch] = useState("");
   const [focusKey, setFocusKey] = useState("all");
   const term = search.trim().toLocaleLowerCase();
   const selected = targetKey(selection);
   const groups = byApplication(destinations);
   if (selection.kind !== "all" && !groups.has(selection.app)) groups.set(selection.app, []);
+  const totals = new Map(Array.from(groups, ([app, rows]) => [app, sumBytes(rows)]));
+  const peak = directions.reduce((value, direction) => {
+    for (const bytes of totals.values()) value = Math.max(value, Number(bytes[direction] ?? 0));
+    return value;
+  }, 1);
 
   const nodes: Node[] = [{ target: ALL, key: "all", parent: null, level: 1, children: true }];
   let matches = 0;
   for (const [name, rows] of groups) {
     const app: Target = { kind: "app", app: name };
     const key = targetKey(app);
-    const remotes = rows.map((row) => row.remote);
-    if (selection.kind === "endpoint" && selection.app === name && !remotes.includes(selection.remote)) {
-      remotes.push(selection.remote);
+    const remotes = new Map<string, ByteCounts | undefined>(rows.map((row) => [row.remote, row]));
+    if (selection.kind === "endpoint" && selection.app === name && !remotes.has(selection.remote)) {
+      remotes.set(selection.remote, undefined);
     }
+    const entries = [...remotes];
     const filtered = appName(name).toLocaleLowerCase().includes(term)
-      ? remotes : remotes.filter((remote) => remote.toLocaleLowerCase().includes(term));
+      ? entries : entries.filter(([remote]) => remote.toLocaleLowerCase().includes(term));
     if (term && !filtered.length && !appName(name).toLocaleLowerCase().includes(term)) continue;
     matches++;
     if (term || expanded.has("all")) {
-      nodes.push({ target: app, key, parent: "all", level: 2, children: filtered.length > 0 });
+      nodes.push({ target: app, key, parent: "all", level: 2, children: filtered.length > 0, bytes: totals.get(name) });
       if (term || expanded.has(key)) {
-        for (const remote of filtered) {
+        for (const [remote, bytes] of filtered) {
           const target: Target = { kind: "endpoint", app: name, remote };
-          nodes.push({ target, key: targetKey(target), parent: key, level: 3, children: false });
+          nodes.push({ target, key: targetKey(target), parent: key, level: 3, children: false, bytes });
         }
       }
     }
@@ -75,19 +88,20 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect 
   }
 
   return (
-    <aside className="panel tree-panel" aria-labelledby="tree-title">
-      <div className="pane-heading">
-        <div className="pane-heading-row">
-          <h2 id="tree-title">Applications</h2>
-          <span className="count" aria-label={`${matches} matching applications`}>{matches}</span>
-        </div>
+    <aside className="tree-panel" aria-labelledby="tree-title">
+      {toolbar}
+      <div className="tree-heading">
         <label className="search">
           <Icon name="search" />
           <span className="sr-only">Search applications and endpoints</span>
           <input type="search" name="tree-search" autoComplete="off" spellCheck={false}
-            placeholder="Search apps or endpoints…" value={search}
+            placeholder="Search…" value={search}
             onChange={(event) => setSearch(event.target.value)} />
         </label>
+        <div className="pane-heading-row">
+          <h2 id="tree-title">Applications</h2>
+          <span className="count" title={`${matches} matching applications`}>{matches}</span>
+        </div>
       </div>
       <p className="sr-only" id="tree-help">Use arrow keys to move or expand. Press Enter or Space to select.</p>
       <div className="tree-scroll" role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
@@ -111,10 +125,20 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect 
             </span>
             <Icon name={node.level === 1 ? "network" : node.level === 2 ? "app" : "endpoint"} />
             <span className="tree-label" title={targetName(node.target)} translate="no">{targetName(node.target)}</span>
+            {node.bytes && (
+              <span className="activity" aria-hidden="true">
+                {directions.map((key) => (
+                  <span className={key} key={key}>
+                    <i style={{ width: `${100 * Math.sqrt(Number(node.bytes?.[key] ?? 0) / peak)}%` }} />
+                  </span>
+                ))}
+              </span>
+            )}
           </div>
         ))}
       </div>
       {matches === 0 && <p className="tree-empty" role="status">{term ? "No matching applications or endpoints." : "No applications in this interval."}</p>}
+      {footer}
     </aside>
   );
 }
@@ -129,6 +153,9 @@ const shapes: Record<string, ReactNode> = {
   network: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z" /></>,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
   refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.7 8a7 7 0 0 1 11.5-2L20 9M4 15l2.8 3A7 7 0 0 0 18.3 16" /></>,
+  reset: <><path d="M4 10a8 8 0 1 1 1.9 7.5M4 4v6h6" /><path d="M12 8v4l3 2" /></>,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></>,
   database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4m8-4v4" /></>,
   received: <path d="M12 4v15m-6-6 6 6 6-6" />,

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AppTree, Icon } from "./AppTree";
-import { Chart } from "./Chart";
+import { Chart, Overview } from "./Chart";
 import {
   ALL, byApplication, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
-  parseDateInput, readError, readHistory, sumBytes, targetKey, targetName, volume,
+  parseDateInput, periodLabel, readError, readableBytes, readHistory, sumBytes, targetKey, targetName, volume,
   type History, type HistoryRequest, type Period, type ReadError, type Target,
 } from "./history";
 import "./style.css";
@@ -13,22 +13,29 @@ import "./style.css";
 type Result = { request: HistoryRequest; refresh: number; data: History } |
   { request: HistoryRequest; refresh: number; error: ReadError };
 
-function RangeControls({ period, bounds, onChange, pending }: {
-  period: Period; bounds: Period | null; onChange: (period: Period | null) => void; pending: boolean;
+function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
+  period: Period; bounds: Period | null; isAllHistory: boolean;
+  onChange: (period: Period | null) => void; pending: boolean;
 }) {
   const [error, setError] = useState("");
   const [invalidField, setInvalidField] = useState("");
   const fromInput = useRef<HTMLInputElement>(null);
   const toInput = useRef<HTMLInputElement>(null);
-  const duration = period.to - period.from;
-  const all = bounds?.from === period.from && bounds.to === period.to;
+  const popover = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  function resetFields() {
     if (fromInput.current) fromInput.current.value = dateInput(period.from);
     if (toInput.current) toInput.current.value = dateInput(period.to);
     setError("");
     setInvalidField("");
-  }, [period.from, period.to]);
+  }
+
+  function choose(next: Period | null) {
+    popover.current?.hidePopover();
+    trigger.current?.focus();
+    onChange(next);
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,47 +50,63 @@ function RangeControls({ period, bounds, onChange, pending }: {
       setError(from === null || to === null ? "Enter a UTC date as YYYY-MM-DD HH:MM:SS." : "End must be after start.");
       (form.elements.namedItem(invalid) as HTMLInputElement).focus();
     } else if (from !== null && to !== null) {
-      setError("");
-      setInvalidField("");
-      onChange({ from, to });
+      choose({ from, to });
     }
   }
 
   return (
-    <section className="range-controls" aria-label="Time range">
-      <div className="range-presets" aria-label="Time range presets" role="group">
-        <button type="button" disabled={!bounds} aria-pressed={all} onClick={() => {
-          setError("");
-          setInvalidField("");
-          onChange(null);
-        }}>All History</button>
-        {[{ seconds: 3600, label: "Last Hour" }, { seconds: 86400, label: "Last Day" }].map(
-          ({ seconds, label }) => (
-            <button type="button" key={seconds} disabled={!bounds}
-              aria-pressed={Boolean(bounds && period.to === bounds.to && duration === seconds)}
-              onClick={() => {
-                if (bounds) onChange({ from: Math.max(0, bounds.to - seconds), to: bounds.to });
-              }}>{label}</button>
-          ),
-        )}
-      </div>
-      <form className="range-form" onSubmit={apply} noValidate>
-        <div className="range-fields">
-          <label htmlFor="period-from">Start (UTC)</label>
-          <label htmlFor="period-to">End (UTC, Exclusive)</label>
-          <input ref={fromInput} id="period-from" name="from" type="text" autoComplete="off" spellCheck={false}
-            aria-invalid={invalidField === "from"} aria-describedby="range-message"
-            defaultValue={dateInput(period.from)} />
-          <input ref={toInput} id="period-to" name="to" type="text" autoComplete="off" spellCheck={false}
-            aria-invalid={invalidField === "to"} aria-describedby="range-message"
-            defaultValue={dateInput(period.to)} />
+    <div className="range-controls">
+      <button type="button" className="range-trigger" ref={trigger}
+        popoverTarget="time-range" aria-haspopup="dialog" title="Set Time Range">
+        <Icon name="calendar" />
+        <span>{isAllHistory ? "All History" : "Selected Range"}</span>
+        <Icon name="down" />
+      </button>
+      <button type="button" className="icon-button" title="Reset to All History"
+        aria-label="Reset to All History" disabled={!bounds || isAllHistory} onClick={() => onChange(null)}>
+        <Icon name="reset" />
+      </button>
+      <div className="range-popover" id="time-range" popover="auto" ref={popover}
+        role="dialog" aria-labelledby="range-title"
+        onToggle={(event) => { if (event.newState === "open") resetFields(); }}>
+        <header className="popover-heading">
+          <h2 id="range-title">Time Range</h2>
+          <button type="button" className="icon-button" popoverTarget="time-range"
+            popoverTargetAction="hide" title="Close Time Range" aria-label="Close Time Range">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="range-presets" role="group" aria-label="Time range presets">
+          <button type="button" disabled={!bounds} onClick={() => choose(null)}>All History</button>
+          <button type="button" disabled={!bounds} onClick={() => {
+            if (bounds) choose({ from: Math.max(0, bounds.to - 3600), to: bounds.to });
+          }}>Last Hour</button>
+          <button type="button" disabled={!bounds} onClick={() => {
+            if (bounds) choose({ from: Math.max(0, bounds.to - 86400), to: bounds.to });
+          }}>Last Day</button>
         </div>
-        <button type="submit" aria-disabled={pending} className="apply">Apply</button>
-        <p className="range-message" id="range-message" aria-live="polite">
-          {error || <span className="sr-only">Enter dates as YYYY-MM-DD HH:MM:SS in UTC.</span>}
-        </p>
-      </form>
-    </section>
+        <form className="range-form" onSubmit={apply} noValidate>
+          <fieldset className="range-fields">
+            <legend>Custom Range (UTC)</legend>
+            <label data-invalid={invalidField === "from" || undefined}>
+              Start
+              <input ref={fromInput} id="period-from" name="from" type="text" autoComplete="off" spellCheck={false}
+                aria-invalid={invalidField === "from"} aria-describedby="range-help range-message"
+                defaultValue={dateInput(period.from)} />
+            </label>
+            <label data-invalid={invalidField === "to" || undefined}>
+              End (Exclusive)
+              <input ref={toInput} id="period-to" name="to" type="text" autoComplete="off" spellCheck={false}
+                aria-invalid={invalidField === "to"} aria-describedby="range-help range-message"
+                defaultValue={dateInput(period.to)} />
+            </label>
+          </fieldset>
+          <p className="range-help" id="range-help">YYYY-MM-DD HH:MM:SS</p>
+          <div className="range-message" id="range-message" aria-live="polite">{error}</div>
+          <button type="submit" disabled={pending} className="apply">{pending ? "Loading…" : "Apply Range"}</button>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -105,21 +128,25 @@ function Summary({ history, selection, onSelect }: {
     return order > 0 ? 1 : order < 0 ? -1 : 0;
   });
 
+  const context = selection.kind === "endpoint"
+    ? `${targetName({ kind: "app", app: selection.app })} / ${selection.remote}`
+    : targetName(selection);
+
   return (
-    <aside className="panel summary-panel" aria-labelledby="summary-title">
-      <div className="pane-heading">
-        <h2 id="summary-title">Selection</h2>
-        <p className="summary-name" translate="no">{targetName(selection)}</p>
-        {selection.kind === "endpoint" && (
-          <p className="muted" translate="no">{targetName({ kind: "app", app: selection.app })}</p>
-        )}
-      </div>
+    <aside className="summary-panel" aria-labelledby="summary-title">
+      <header className="summary-heading">
+        <h2 id="summary-title">Summary</h2>
+        <p className="summary-name" translate="no" title={context}>{context}</p>
+      </header>
       <div className="summary-content">
         <dl className="totals">
           {directions.map((key) => (
-            <div className="total-card" key={key}>
-              <dt className={`series ${key}`}><Icon name={key} />{directionLabel[key]}</dt>
-              <dd>{history ? exactBytes(totals[key]) : "—"}</dd>
+            <div className={`total-card ${key}`} key={key}>
+              <dt className="series"><Icon name={key} />{directionLabel[key]}</dt>
+              <dd className="total-amount">{history ? readableBytes(totals[key]) : "—"}</dd>
+              {history && totals[key] !== null && readableBytes(totals[key]) !== exactBytes(totals[key]) && (
+                <dd className="total-exact">{exactBytes(totals[key])}</dd>
+              )}
             </div>
           ))}
         </dl>
@@ -128,7 +155,7 @@ function Summary({ history, selection, onSelect }: {
           {period ? (
             <dl title={`[${period.from}, ${period.to})`}>
               <div><dt>Start</dt><dd>{dateTime(period.from)}</dd></div>
-              <div><dt>End</dt><dd>{dateTime(period.to)}</dd></div>
+              <div><dt>End (Exclusive)</dt><dd>{dateTime(period.to)}</dd></div>
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
         </section>
@@ -140,10 +167,16 @@ function Summary({ history, selection, onSelect }: {
                 {ranking.slice(0, 5).map(({ target, bytes }) => (
                   <li key={targetKey(target)}>
                     <button type="button" onClick={() => onSelect(target)}>
-                      <span className="rank-name" translate="no">{targetName(target)}</span>
-                      <span className="rank-counts muted">
-                        <span className="series received"><Icon name="received" /><span className="sr-only">Received </span>{exactBytes(bytes.received)}</span>
-                        <span className="series sent"><Icon name="sent" /><span className="sr-only">Sent </span>{exactBytes(bytes.sent)}</span>
+                      <Icon name={target.kind === "app" ? "app" : "endpoint"} />
+                      <span className="rank-name" translate="no" title={targetName(target)}>{targetName(target)}</span>
+                      <span className="rank-counts">
+                        {directions.map((key) => (
+                          <span className={`series ${key}`} key={key}>
+                            <Icon name={key} />
+                            <span className="sr-only">{directionLabel[key]} {exactBytes(bytes[key])}</span>
+                            <span aria-hidden="true">{readableBytes(bytes[key])}</span>
+                          </span>
+                        ))}
                       </span>
                     </button>
                   </li>
@@ -228,6 +261,7 @@ function App() {
   }
 
   const selectedRows = destinationsFor(history?.destinations ?? [], selection);
+  const currentTotals = sumBytes(selectedRows);
   const chart = history?.period && history.buckets.length > 0;
   const rangeKey = rangePeriod ? `${rangePeriod.from}:${rangePeriod.to}` : "";
   let emptyTitle = "No Traffic in This Interval";
@@ -243,61 +277,77 @@ function App() {
   return (
     <>
       <a className="skip-link" href="#bandwidth">Skip to Bandwidth</a>
-      <header className="app-bar">
-        <div className="brand"><span className="brand-mark"><Icon name="pulse" /></span><h1>Traffic Monitor</h1></div>
-        <div className="db-info" title={databasePath ?? undefined}>
-          <Icon name="database" />
-          <span translate="no">{databasePath?.split("/").at(-1) || "Default history"}</span>
-          <span className="db-mode">Read-only</span>
-        </div>
-        <div className="app-actions">
-          <button type="button" onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" />Refresh</button>
-          <button className="primary" type="button" aria-disabled={picking} onClick={() => void pickDatabase()}>
-            <Icon name="folder" />{picking ? "Opening…" : "Open Database"}
-          </button>
-        </div>
-      </header>
-      {pickerError && <p className="picker-error" role="alert">{pickerError}</p>}
       <div className="workspace">
         <AppTree key={request.path ?? ""} destinations={shown?.destinations ?? []}
           selection={selection} expanded={expanded} onSelect={select}
+          toolbar={(
+            <div className="source-toolbar">
+              <div className="source-actions">
+                <button type="button" title="Open Database" aria-label="Open Database"
+                  aria-disabled={picking} onClick={() => void pickDatabase()}>
+                  <Icon name="folder" />{picking ? "Opening…" : "Open Database"}
+                </button>
+                <button type="button" className="icon-button" title="Refresh History" aria-label="Refresh History"
+                  onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" /></button>
+              </div>
+              <div className="db-info" title={databasePath ?? undefined}>
+                <span className="file-name" translate="no"><Icon name="database" />{databasePath?.split("/").at(-1) || "Default History"}</span>
+                <span className="read-only"><Icon name="lock" />Read-only</span>
+              </div>
+              {pickerError && <p className="picker-error" role="alert">{pickerError}</p>}
+            </div>
+          )}
+          footer={(
+            <footer className="source-footer">
+              <div className="source-totals" aria-label="Selected traffic totals" role="group">
+                {directions.map((key) => (
+                  <span className={`series ${key}`} key={key}>
+                    <Icon name={key} /><span className="footer-direction">{directionLabel[key]} </span>
+                    {history ? readableBytes(currentTotals[key]) : "—"}
+                  </span>
+                ))}
+              </div>
+              {chart && history.period && (
+                <Overview period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
+                  onZoom={changePeriod} />
+              )}
+              {rangePeriod ? (
+                <RangeControls period={rangePeriod} bounds={rangeBounds} isAllHistory={request.period === null}
+                  pending={pending} onChange={changePeriod} />
+              ) : <span className="no-range muted">No time range</span>}
+            </footer>
+          )}
           onToggle={(key) => setExpanded((previous) => {
             const next = new Set(previous);
             if (!next.delete(key)) next.add(key);
             return next;
           })} />
-        <main className="panel center-panel" id="bandwidth" tabIndex={-1}>
-          <div className="pane-heading chart-heading">
-            <div>
-              <h2 id="chart-title">Bandwidth</h2>
-              <p className="muted" translate="no">{targetName(selection)}</p>
-            </div>
-            <div className="legend" aria-label="Traffic directions">
-              {directions.map((key) =>
-                <span key={key} className={`series ${key}`}><Icon name={key} />{directionLabel[key]}</span>)}
-            </div>
-          </div>
-          {rangePeriod && (
-            <RangeControls period={rangePeriod} bounds={rangeBounds} pending={pending} onChange={changePeriod} />
-          )}
+        <main className="center-panel" id="bandwidth" tabIndex={-1}>
+          <header className="chart-heading">
+            <h1 id="chart-title">Bandwidth</h1>
+            <p className="chart-context">
+              <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
+              {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
+            </p>
+          </header>
           <div className="sr-only" role="status">
             {pending ? "Loading history…" : history ? `History loaded for ${targetName(selection)}.` : ""}
           </div>
           {pending ? (
-            <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span><h3>Loading History…</h3></div>
+            <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span><h2>Loading History…</h2></div>
           ) : error ? (
             <div className="center-state" role="alert">
               <span className="state-mark"><Icon name="database" /></span>
               {error.kind === "missing" ? (
                 <>
-                  <h3>History Database Missing</h3>
+                  <h2>History Database Missing</h2>
                   <p>{request.path === null ? "Start the recorder to create the default database, then refresh." : "The selected file is missing. Open another database or start the recorder for the default database."}</p>
                   <code translate="no">cargo run --locked -- record</code>
                   <p className="path-detail" translate="no">{error.path}</p>
                 </>
               ) : (
                 <>
-                  <h3>Could Not Read History</h3>
+                  <h2>Could Not Read History</h2>
                   <p>Check the file permissions and confirm it is a Traffic Monitor database. Then refresh or open another database.</p>
                   <p className="path-detail">{error.message}</p>
                 </>
@@ -309,7 +359,7 @@ function App() {
           ) : (
             <div className="center-state">
               <span className="state-mark"><Icon name="pulse" /></span>
-              <h3>{emptyTitle}</h3><p>{emptyMessage}</p>
+              <h2>{emptyTitle}</h2><p>{emptyMessage}</p>
             </div>
           )}
         </main>

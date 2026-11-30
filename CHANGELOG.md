@@ -6,3 +6,4 @@
 - Added an opt-in `--apps` view showing Linux TCP connections, their owning applications and remote endpoints, and bytes received and sent over each socket's lifetime.
 - Added opt-in SQLite recording with time-range queries for received and sent bytes by application and remote destination, plus separate totals for a selected interface.
 - Added a Linux desktop history browser with a searchable application and endpoint tree, an interactive TCP bandwidth graph, and exact received and sent totals for the selected UTC interval.
+- Redesigned the desktop history browser with continuous light panes, clearer sent and received totals, and a compact time-range control and peak-zoom overview.

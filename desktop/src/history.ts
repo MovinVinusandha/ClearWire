@@ -21,7 +21,7 @@ export type HistoryRequest = { path: string | null; period: Period | null; targe
 export type ReadError = { kind: "missing"; path: string } | { kind: "read"; message: string };
 
 export const ALL: Target = { kind: "all" };
-export const directions = ["received", "sent"] as const;
+export const directions = ["sent", "received"] as const;
 export const directionLabel = { received: "Received", sent: "Sent" };
 
 export function readHistory(request: HistoryRequest) {
@@ -90,7 +90,7 @@ export function volume(bytes: ByteCounts) {
 
 const whole = new Intl.NumberFormat(undefined, { useGrouping: true });
 export const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const rateDecimal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
+const rateDecimal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4, useGrouping: true });
 const smallRate = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 3 });
 export function formatRate(value: number) {
   return (value > 0 && value < 0.001 ? smallRate : rateDecimal).format(value);
@@ -115,10 +115,17 @@ const time = new Intl.DateTimeFormat(undefined, {
 const shortDate = new Intl.DateTimeFormat(undefined, {
   timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
 });
+const dateAndMinute = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 
 export function dateTime(seconds: number) { return date.format(seconds * 1000); }
+export function periodLabel(period: Period) {
+  return `${date.formatRange(period.from * 1000, period.to * 1000)} UTC`;
+}
 export function axisTime(seconds: number, duration: number) {
-  return (duration < 86400 ? time : shortDate).format(seconds * 1000);
+  const formatter = duration < 86400 ? time : duration < 7 * 86400 ? dateAndMinute : shortDate;
+  return formatter.format(seconds * 1000);
 }
 
 export function dateInput(seconds: number) {
@@ -134,4 +141,16 @@ export function parseDateInput(value: string) {
 
 export function exactBytes(bytes: string | null) {
   return bytes === null ? "Unavailable" : `${whole.format(BigInt(bytes))}\u00a0B`;
+}
+
+export function readableBytes(bytes: string | null) {
+  if (bytes === null) return "Unavailable";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+  let amount = Number(bytes);
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+  return unit === 0 ? exactBytes(bytes) : `${decimal.format(amount)}\u00a0${units[unit]}`;
 }
