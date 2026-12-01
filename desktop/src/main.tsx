@@ -2,12 +2,12 @@ import { useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { HistoryStorage } from "./HistoryStorage";
 import { RecordingControls } from "./RecordingControls";
-import { AppTree, Icon } from "./AppTree";
+import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
 import {
-  ALL, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
-  parseDateInput, periodLabel, readableBytes, sumBytes, targetKey, targetName, volume,
-  type ByteCounts, type Destination, type Period, type Target,
+  ALL, appName, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
+  parseDateInput, periodLabel, rawEndpoint, readableBytes, refreshTarget, sumBytes, targetDetail, targetKey, targetName, volume,
+  type ByteCounts, type History, type Target, type Period,
 } from "./history";
 import { defaultWindowSeconds, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
 import "./style.css";
@@ -211,8 +211,11 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
           {ranking.slice(0, 5).map(({ target, bytes }) => (
             <li key={targetKey(target)}>
               <button type="button" aria-pressed={targetKey(target) === selected} onClick={() => onSelect(target)}>
-                <Icon name={target.kind === "app" ? "app" : "endpoint"} />
-                <span className="rank-name" translate="no" title={targetName(target)}>{targetName(target)}</span>
+                <TrafficIcon target={target} fallback={target.kind === "app" ? "app" : "endpoint"} />
+                <span className="traffic-label" translate="no">
+                  <span className="rank-name" title={targetName(target)}>{targetName(target)}</span>
+                  {targetDetail(target) && <span className="traffic-detail" title={targetDetail(target)}>{targetDetail(target)}</span>}
+                </span>
                 <span className="rank-counts">
                   {directions.map((key) => (
                     <span className={`series ${key}`} key={key}>
@@ -231,20 +234,22 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
   );
 }
 
-function Summary({ catalog, period, totals, selection, onSelect }: {
-  catalog?: Destination[]; period?: Period | null; totals?: ByteCounts;
+function Summary({ history, totals, selection, onSelect }: {
+  history?: History; totals?: ByteCounts;
   selection: Target; onSelect: (target: Target) => void;
 }) {
-  const applications = [...byApplication(catalog ?? [])].map(([app, rows]) => ({
-    target: { kind: "app", app } as Target, bytes: sumBytes(rows),
+  const catalog = history?.destinations ?? [];
+  const period = history?.period;
+  const applications = [...byApplication(catalog)].map(([app, rows]) => ({
+    target: applicationTarget(app, rows, history?.applications ?? {}), bytes: sumBytes(rows),
   }));
-  const destinations = destinationsFor(catalog ?? [], selection).map((row) => ({
-    target: { kind: "endpoint", app: row.app, remote: row.remote } as Target, bytes: row,
+  const destinations = destinationsFor(catalog, selection).map((row) => ({
+    target: { ...selection, kind: "endpoint", app: row.app, remote: row.remote, hostNames: row.hostNames } as Target,
+    bytes: row,
   }));
   const currentApp = selection.kind === "endpoint" ? targetKey({ kind: "app", app: selection.app }) : targetKey(selection);
-  const context = selection.kind === "endpoint"
-    ? `${targetName({ kind: "app", app: selection.app })} / ${selection.remote}`
-    : targetName(selection);
+  const context = selection.kind === "endpoint" && selection.hostNames?.names.length !== 1
+    ? appName(selection) : targetName(selection);
 
   return (
     <aside className="summary-panel" aria-labelledby="summary-title">
@@ -253,6 +258,37 @@ function Summary({ catalog, period, totals, selection, onSelect }: {
         <p className="summary-name" translate="no" title={context}>{context}</p>
       </header>
       <div className="summary-content">
+        {(selection.kind === "app" || selection.kind === "endpoint") && (
+          <dl className="selection-details" aria-label="Selection details">
+            {selection.kind === "endpoint" && (
+              <>
+                <div><dt>Endpoint</dt><dd translate="no">{rawEndpoint(selection.remote)}</dd></div>
+                {selection.hostNames && <div>
+                  <dt>Name source</dt>
+                  <dd translate="no">
+                    <code>{selection.hostNames.source}</code>
+                    {selection.hostNames.names.length > 1 && (
+                      <span className="selection-aliases">Local names for this IP: {selection.hostNames.names.join(", ")}</span>
+                    )}
+                  </dd>
+                </div>}
+                <div><dt>Application</dt><dd translate="no">{appName(selection)}</dd></div>
+              </>
+            )}
+            {selection.processNames?.length ? <div>
+              <dt>Recorded process</dt><dd translate="no">{selection.processNames.join(", ")}</dd>
+            </div> : null}
+            {selection.app?.startsWith("exe:") && <div>
+              <dt>Executable</dt><dd translate="no">{selection.app.slice(4)}</dd>
+            </div>}
+            {selection.appLabel?.desktop_id && <div>
+              <dt>Desktop entry</dt><dd translate="no">{selection.appLabel.desktop_id}</dd>
+            </div>}
+            {selection.app?.startsWith("name:") && <div>
+              <dt>Identity</dt><dd>Process name only</dd>
+            </div>}
+          </dl>
+        )}
         <section className="bandwidth-summary" aria-labelledby="bandwidth-total-title">
           <h3 id="bandwidth-total-title">{selection.kind === "interface" ? "Recorded Usage" : "Bandwidth Total"}</h3>
           <dl className="totals">
@@ -276,11 +312,11 @@ function Summary({ catalog, period, totals, selection, onSelect }: {
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
         </section>
-        {catalog && selection.kind !== "interface" && (
+        {history && selection.kind !== "interface" && (
           <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
             onSelect={onSelect} />
         )}
-        {catalog && selection.kind === "app" && (
+        {history && selection.kind === "app" && (
           <RankedTraffic title="Busiest Destinations" rows={destinations} selected={targetKey(selection)}
             onSelect={onSelect} />
         )}
@@ -298,8 +334,8 @@ function App() {
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
-  const selection = request.target;
   const { history, error, pending, shown } = useTraffic(request);
+  const selection = refreshTarget(request.target, shown);
   const rangePeriod = shown?.period ?? ("period" in request.range ? request.range.period : null);
   const rangeBounds = shown?.bounds ?? null;
 
@@ -316,7 +352,7 @@ function App() {
       });
     }
     if (targetKey(selection) === targetKey(target)) return;
-    const context = target.kind === "endpoint" ? ` for ${targetName({ kind: "app", app: target.app })}` : "";
+    const context = target.kind === "endpoint" ? ` for ${appName(target)}` : "";
     setSelectionAnnouncement(`Selected ${targetName(target)}${context}.`);
     setRequest((previous) => ({ ...previous, target }));
   }
@@ -337,7 +373,7 @@ function App() {
     <>
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
-        <AppTree destinations={shown?.destinations ?? []} interfaces={shown?.interfaces ?? []}
+        <AppTree destinations={shown?.destinations ?? []} applications={shown?.applications ?? {}} interfaces={shown?.interfaces ?? []}
           selection={selection} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
@@ -438,7 +474,7 @@ function App() {
           )}
           {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
         </main>
-        <Summary catalog={history?.destinations} period={history?.period} totals={history ? currentTotals : undefined}
+        <Summary history={history} totals={history ? currentTotals : undefined}
           selection={selection} onSelect={(target) => select(target, true)} />
       </div>
     </>

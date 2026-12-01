@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Group Linux traffic by verified executable path when available. The timeline shows installed application names and icons for reliable matches and preserves older process-name-only history. Paths distinguish programs that share a name, and CLI history includes them.
+- Show local hosts-file labels in the Traffic tree and rankings alongside raw endpoints and protocols. Summary shows the exact endpoint and the naming source, including aliases when an address has several local names.
+
 - Added opt-in Linux eBPF recording for IPv4 and IPv6 UDP and short-lived TCP by application and remote endpoint. The CLI and desktop distinguish TCP and UDP on the same port, and recorder status shows the active application coverage. The packaged user service continues to use unprivileged TCP polling.
 
 - Added a local Debian preview package for Ubuntu 24.04 amd64 with the desktop launcher, recorder CLI, and opt-in systemd user service. Package upgrades preserve user history, retention, and recorder login settings.

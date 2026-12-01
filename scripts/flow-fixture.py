@@ -180,6 +180,9 @@ def verify(args, db):
     endpoint_rows = []
     for row in actual.splitlines()[1:]:
         app, remote, received, sent = row.split("\t")
+        # The same Python executable launches these workers. The recorder can
+        # append its verified path if a worker is still visible on pipe read.
+        app = app.removesuffix(f" [{os.readlink('/proc/self/exe')}]")
         address, suffix, _ = remote.partition(" UDP")
         endpoint_rows.append([app, address, "UDP" if suffix else "TCP", int(received), int(sent)])
     if args.flow_helper:

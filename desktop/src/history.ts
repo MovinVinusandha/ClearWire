@@ -1,20 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type Period = { from: number; to: number };
+type AppLabel = { name: string | null; icon: string | null; desktop_id: string | null };
+export type AppLabels = Record<string, AppLabel>;
+type HostNames = { names: string[]; source: string };
+type Application = { app: string | null; appLabel?: AppLabel; processNames?: string[] };
+
 export type Target =
   | { kind: "all" }
-  | { kind: "app"; app: string | null }
-  | { kind: "endpoint"; app: string | null; remote: string }
+  | ({ kind: "app" } & Application)
+  | ({ kind: "endpoint"; remote: string; hostNames?: HostNames | null } & Application)
   | { kind: "interface"; name: string };
 
 export type ByteCounts = { received: string | null; sent: string | null };
-export type Destination = ByteCounts & { app: string | null; remote: string };
+export type Destination = ByteCounts & { app: string | null; remote: string; processNames: string[]; hostNames: HostNames | null };
 export type Bucket = ByteCounts & { from: number };
 export type History = {
   path: string;
   bounds: Period | null;
   period: Period | null;
   destinations: Destination[];
+  applications: AppLabels;
   interfaces: string[];
   interfaceTotals: ByteCounts | null;
   bucketSeconds: number;
@@ -28,6 +34,13 @@ export const directions = ["sent", "received"] as const;
 export const directionLabel = { received: "Received", sent: "Sent" };
 
 export function readHistory(request: HistoryRequest) {
+  const { target } = request;
+  if (target.kind === "app") {
+    return invoke<History>("read_history", { ...request, target: { kind: target.kind, app: target.app } });
+  }
+  if (target.kind === "endpoint") {
+    return invoke<History>("read_history", { ...request, target: { kind: target.kind, app: target.app, remote: target.remote } });
+  }
   return invoke<History>("read_history", request);
 }
 
@@ -48,18 +61,50 @@ export function targetKey(target: Target) {
   }
 }
 
-export function appName(app: string | null) {
-  if (app === null) return "Unattributed";
-  return app === "Unattributed" ? "“Unattributed”" : app;
+export function applicationTarget(app: string | null, rows: Destination[], labels: AppLabels): Extract<Target, {kind: "app"}> {
+  const processNames = [...new Set(rows.flatMap((row) => row.processNames))].sort();
+  return { kind: "app", app, processNames, appLabel: app === null ? undefined : labels[app] };
+}
+
+export function executableName(target: Application) {
+  return target.app?.startsWith("exe:") ? target.app.slice(4) : undefined;
+}
+
+export function appName(target: Application) {
+  if (target.app === null) return "Unattributed";
+  const name = target.appLabel?.name ?? target.processNames?.[0] ??
+    (executableName(target)?.split("/").pop() || target.app.slice(5));
+  return name === "Unattributed" ? "“Unattributed”" : name;
+}
+
+export function rawEndpoint(remote: string) {
+  return remote.endsWith(" UDP") ? remote : `${remote} TCP`;
 }
 
 export function targetName(target: Target) {
   switch (target.kind) {
     case "all": return "All observed application traffic";
-    case "app": return appName(target.app);
-    case "endpoint": return target.remote;
+    case "app": return appName(target);
+    case "endpoint": return target.hostNames?.names.length === 1 ? target.hostNames.names[0] : rawEndpoint(target.remote);
     case "interface": return `Interface · ${target.name}`;
   }
+}
+
+export function targetDetail(target: Target) {
+  switch (target.kind) {
+    case "app": return executableName(target) ?? (target.app ? "Process name only" : undefined);
+    case "endpoint": return target.hostNames?.names.length === 1 ? rawEndpoint(target.remote) : undefined;
+    default: return undefined;
+  }
+}
+
+export function refreshTarget(target: Target, history?: History): Target {
+  if (!history || (target.kind !== "app" && target.kind !== "endpoint")) return target;
+  const rows = destinationsFor(history.destinations, target);
+  const appRows = target.kind === "app" ? rows : history.destinations.filter((row) => row.app === target.app);
+  const app = appRows.length ? applicationTarget(target.app, appRows, history.applications) : target;
+  return target.kind === "app" ? app :
+    { ...app, kind: "endpoint", remote: target.remote, hostNames: rows.length ? rows[0].hostNames : target.hostNames };
 }
 
 export function destinationsFor(destinations: Destination[], target: Target) {

@@ -1,8 +1,8 @@
+use crate::linux_process::Process;
 use std::{
     collections::{BTreeMap, HashMap},
     ffi::CString,
-    fs::{self, File},
-    io,
+    fs, io,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::Path,
@@ -37,6 +37,7 @@ struct Socket {
 struct Owner {
     pid: u32,
     name: String,
+    executable: Option<String>,
 }
 
 fn invalid_reply() -> io::Error {
@@ -228,15 +229,13 @@ fn find_owners(proc: &Path, owners: &mut HashMap<u32, Option<Owner>>) -> io::Res
         else {
             continue;
         };
-        // Anchor lookups to this process directory so PID reuse cannot change their target.
-        let Ok(process) = File::open(entry.path()) else {
+        let Ok(process) = Process::open(&entry.path()) else {
             continue;
         };
-        let path = Path::new("/proc/self/fd").join(process.as_raw_fd().to_string());
-        let Ok(descriptors) = fs::read_dir(path.join("fd")) else {
+        let Ok(descriptors) = fs::read_dir(process.path().join("fd")) else {
             continue;
         };
-        let mut name = None;
+        let mut identity = None;
         for fd in descriptors.flatten() {
             let Ok(target) = fs::read_link(fd.path()) else {
                 continue;
@@ -256,16 +255,18 @@ fn find_owners(proc: &Path, owners: &mut HashMap<u32, Option<Owner>>) -> io::Res
             if owner.as_ref().is_some_and(|owner| owner.pid <= pid) {
                 continue;
             }
-            if name.is_none() {
-                let Ok(comm) = fs::read(path.join("comm")) else {
+            if identity.is_none() {
+                let before = process.executable();
+                let Ok(name) = process.name() else {
                     break;
                 };
-                let comm = comm.strip_suffix(b"\n").unwrap_or(&comm);
-                name = Some(String::from_utf8_lossy(comm).escape_debug().to_string());
+                let executable = before.filter(|path| process.executable().as_ref() == Some(path));
+                identity = Some((name, executable));
             }
-            *owner = name.as_ref().map(|name| Owner {
+            *owner = identity.as_ref().map(|(name, executable)| Owner {
                 pid,
                 name: name.clone(),
+                executable: executable.clone(),
             });
         }
     }
@@ -357,12 +358,10 @@ fn app_deltas<'a>(
         }
         let old = previous.get(cookie)?;
         let bytes = Bytes::delta((old.received, old.sent), (socket.received, socket.sent))?;
-        let app = owners
-            .get(&socket.inode)
-            .and_then(Option::as_ref)
-            .map(|owner| owner.name.as_str());
+        let owner = owners.get(&socket.inode).and_then(Option::as_ref);
         Some(AppDelta {
-            app,
+            app: owner.map(|owner| owner.name.as_str()),
+            executable: owner.and_then(|owner| owner.executable.as_deref()),
             remote: socket.remote,
             transport: Transport::Tcp,
             bytes,
@@ -540,6 +539,7 @@ mod tests {
             Some(Owner {
                 pid: 12,
                 name: "curl".to_owned(),
+                executable: None,
             }),
         )]);
         assert_eq!(app_deltas(&BTreeMap::new(), &before, &owners).count(), 0);

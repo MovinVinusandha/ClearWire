@@ -245,8 +245,8 @@ mod tests {
             assert_eq!(all.interfaces, ["test0"]);
             for selection in [
                 Selection::All,
-                Selection::App(Some("test")),
-                Selection::Endpoint(Some("test"), "192.0.2.1:80"),
+                Selection::App(Some("name:test")),
+                Selection::Endpoint(Some("name:test"), "192.0.2.1:80"),
                 Selection::App(None),
                 Selection::Interface("test0"),
             ] {
@@ -263,7 +263,7 @@ mod tests {
             let endpoint = browse(
                 &path,
                 None,
-                Selection::Endpoint(Some("test"), "192.0.2.1:80"),
+                Selection::Endpoint(Some("name:test"), "192.0.2.1:80"),
             )?;
             assert_eq!(endpoint.destinations[1].bytes, totals);
             assert_eq!(endpoint.buckets[0].from, 100);

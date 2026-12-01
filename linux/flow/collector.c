@@ -9,7 +9,7 @@
 #include <bpf/libbpf.h>
 #include "event.h"
 
-_Static_assert(sizeof(struct flow_event) == 48, "unexpected pipe record size");
+_Static_assert(sizeof(struct flow_event) == 72, "unexpected pipe record size");
 
 static volatile sig_atomic_t stopping;
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  ALL, appName, byApplication, directions, sumBytes, targetKey, targetName,
-  type ByteCounts, type Destination, type Target,
+  ALL, appName, applicationTarget, byApplication, directions, sumBytes, targetDetail, targetKey, targetName,
+  type AppLabels, type ByteCounts, type Destination, type Target,
 } from "./history";
 
 type Node = {
@@ -9,6 +9,7 @@ type Node = {
 };
 type Props = {
   destinations: Destination[];
+  applications: AppLabels;
   interfaces: string[];
   selection: Target;
   expanded: Set<string>;
@@ -21,7 +22,7 @@ type Props = {
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, interfaces, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focusedTarget, setFocusedTarget] = useState<Target>();
@@ -61,28 +62,39 @@ export function AppTree({ destinations, interfaces, selection, expanded, onToggl
   }
   nodes.push({ target: ALL, key: "all", parent: null, level: 1, children: true });
   let matches = 0;
-  for (const [name, rows] of groups) {
-    const app: Target = { kind: "app", app: name };
+  for (const [id, rows] of groups) {
+    const previous = retained.find((target): target is Extract<Target, { app: string | null }> =>
+      "app" in target && target.app === id);
+    const app = { ...(rows.length || !previous ? applicationTarget(id, rows, applications) : previous), kind: "app" } as const;
     const key = targetKey(app);
-    const remotes = new Map<string, ByteCounts | undefined>(rows.map((row) => [row.remote, row]));
-    for (const target of retained) {
-      if (target.kind === "endpoint" && target.app === name && !remotes.has(target.remote)) {
-        remotes.set(target.remote, undefined);
+    const includes = (text: string) => text.toLocaleLowerCase().includes(term);
+    const appMatches = [appName(app), ...(app.processNames ?? [])].some(includes);
+    const visible = term || expanded.has("all");
+    const endpoints = retained.filter((target) => target.kind === "endpoint" && target.app === id);
+    if (!isOpen(key) || !visible) {
+      if (visible) {
+        nodes.push({ target: app, key, parent: "all", level: 2, children: Boolean(rows.length || endpoints.length), bytes: totals.get(id) });
+      }
+      matches++;
+      continue;
+    }
+    const remotes = new Map<string, { target: Extract<Target, { kind: "endpoint" }>; bytes?: ByteCounts }>();
+    for (const row of rows) {
+      const target = { ...app, kind: "endpoint", remote: row.remote, hostNames: row.hostNames } as const;
+      remotes.set(row.remote, { target, bytes: row });
+    }
+    for (const target of endpoints) {
+      if (target.kind === "endpoint" && !remotes.has(target.remote)) {
+        remotes.set(target.remote, { target });
       }
     }
-    const entries = [...remotes];
-    const filtered = appName(name).toLocaleLowerCase().includes(term)
-      ? entries : entries.filter(([remote]) => remote.toLocaleLowerCase().includes(term));
-    if (term && !filtered.length && !appName(name).toLocaleLowerCase().includes(term)) continue;
+    const entries = [...remotes.values()].filter(({ target }) =>
+      appMatches || includes(target.remote) || includes(targetName(target)) || (target.hostNames?.names ?? []).some(includes));
+    if (!appMatches && !entries.length) continue;
     matches++;
-    if (term || expanded.has("all")) {
-      nodes.push({ target: app, key, parent: "all", level: 2, children: filtered.length > 0, bytes: totals.get(name) });
-      if (term || expanded.has(key)) {
-        for (const [remote, bytes] of filtered) {
-          const target: Target = { kind: "endpoint", app: name, remote };
-          nodes.push({ target, key: targetKey(target), parent: key, level: 3, children: false, bytes });
-        }
-      }
+    nodes.push({ target: app, key, parent: "all", level: 2, children: entries.length > 0, bytes: totals.get(id) });
+    for (const { target, bytes } of entries) {
+      nodes.push({ target, key: targetKey(target), parent: key, level: 3, children: false, bytes });
     }
   }
   const tabKey = nodes.some((node) => node.key === focusKey) ? focusKey : "all";
@@ -148,6 +160,7 @@ export function AppTree({ destinations, interfaces, selection, expanded, onToggl
         {nodes.map((node, index) => {
           const label = node.target?.kind === "interface" ? node.target.name
             : node.target ? targetName(node.target) : "Interfaces";
+          const detail = node.target && targetDetail(node.target);
           const icon = node.target?.kind === "interface" ? "adapter"
             : node.level === 1 ? "network" : node.level === 2 ? "app" : "endpoint";
           return (
@@ -170,8 +183,11 @@ export function AppTree({ destinations, interfaces, selection, expanded, onToggl
               <span className="tree-chevron" data-toggle={node.children ? "" : undefined} aria-hidden="true">
                 {node.children && <Icon name={isOpen(node.key) ? "down" : "right"} />}
               </span>
-              <Icon name={icon} />
-              <span className="tree-label" title={label} translate={node.target && node.target.kind !== "all" ? "no" : undefined}>{label}</span>
+              <TrafficIcon target={node.target} fallback={icon} />
+              <span className="traffic-label" translate={node.target && node.target.kind !== "all" ? "no" : undefined}>
+                <span className="tree-label" title={label}>{label}</span>
+                {detail && <span className="traffic-detail" title={detail}>{detail}</span>}
+              </span>
               {node.bytes && (
                 <span className="activity" aria-hidden="true">
                   {directions.map((key) => (
@@ -191,6 +207,11 @@ export function AppTree({ destinations, interfaces, selection, expanded, onToggl
       {footer}
     </aside>
   );
+}
+
+export function TrafficIcon({ target, fallback }: { target?: Target; fallback: string }) {
+  const icon = target?.kind === "app" && target.appLabel?.icon;
+  return icon ? <img className="icon app-icon" src={icon} width={15} height={15} alt="" /> : <Icon name={fallback} />;
 }
 
 const shapes: Record<string, ReactNode> = {

@@ -3928,6 +3928,8 @@ dependencies = [
 name = "traffic-monitor-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "gtk",
  "serde",
  "tauri",
  "tauri-build",

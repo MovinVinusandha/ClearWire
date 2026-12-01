@@ -612,3 +612,32 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .history-storage-actions button { border-color: var(--line); }
 .history-storage-actions [type="submit"] { background: var(--sidebar); font-weight: 650; }
 .history-storage-error { color: #8a3045; }
+
+.traffic-label { display: grid; min-width: 0; gap: 1px; }
+.traffic-detail {
+  min-width: 0;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 450;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-row:focus-visible .traffic-detail,
+.ranking button:focus-visible .traffic-detail { white-space: normal; overflow-wrap: anywhere; }
+.app-icon { object-fit: contain; }
+.selection-details {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 3px;
+  padding: 0 4px 8px;
+  font-size: .84rem;
+}
+.selection-details div {
+  display: grid;
+  grid-template-columns: minmax(0, 8.7em) minmax(0, 1fr);
+  gap: 6px;
+}
+.selection-details dt { color: var(--muted); }
+.selection-details dd { margin: 0; overflow-wrap: anywhere; }
+.selection-aliases { display: block; }

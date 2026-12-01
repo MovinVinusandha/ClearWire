@@ -1,6 +1,6 @@
 //! Reader for the optional privileged collector's metadata-only pipe.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::File,
     io::{self, Read},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
@@ -8,21 +8,53 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::fs::FileTypeExt,
     },
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
 
-use crate::history::{AppDelta, Bytes, Transport};
+use crate::{
+    history::{AppDelta, Bytes, Transport},
+    linux_process::{process_name, Process},
+};
 
-const RECORD_SIZE: usize = 48;
-const READY: &[u8] = b"TFLOW1\r\n";
+const RECORD_SIZE: usize = 72;
+const CREATOR_CACHE_LIMIT: usize = 65_536;
+const READY: &[u8] = b"TFLOW2\r\n";
 pub const CHECK_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Eq, Hash, PartialEq)]
 struct Endpoint {
     app: Option<String>,
+    executable: Option<String>,
     remote: SocketAddr,
     transport: Transport,
+}
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct Creator {
+    started_ns: u64,
+    inode: u64,
+    pid: u32,
+    device: u32,
+}
+
+impl Creator {
+    fn executable(self, ticks_per_second: u64) -> Option<String> {
+        if self.pid == 0 || self.started_ns == 0 || self.inode == 0 || ticks_per_second == 0 {
+            return None;
+        }
+        let process = Process::open(&Path::new("/proc").join(self.pid.to_string())).ok()?;
+        let ticks = (u128::from(self.started_ns) * u128::from(ticks_per_second) / 1_000_000_000)
+            .try_into()
+            .ok()?;
+        let file_id = Some((self.device, self.inode));
+        if process.start_ticks() != Some(ticks) || process.file_id() != file_id {
+            return None;
+        }
+        let path = process.executable()?;
+        (process.file_id() == file_id).then_some(path)
+    }
 }
 
 #[derive(Default)]
@@ -32,41 +64,54 @@ pub struct Batch {
 }
 
 impl Batch {
-    fn push(&mut self, record: &[u8]) -> io::Result<()> {
-        let port = u16::from_be_bytes(record[40..42].try_into().unwrap());
-        let remote = match record[42] {
+    fn push(
+        &mut self,
+        record: &[u8],
+        creator_path: impl FnOnce(Creator) -> Option<String>,
+    ) -> io::Result<()> {
+        let port = u16::from_be_bytes(record[64..66].try_into().unwrap());
+        let remote = match record[66] {
             4 => SocketAddr::from((
                 Ipv4Addr::from(<[u8; 4]>::try_from(&record[..4]).unwrap()),
                 port,
             )),
             6 => {
                 let ip = Ipv6Addr::from(<[u8; 16]>::try_from(&record[..16]).unwrap());
-                let scope = u32::from_ne_bytes(record[36..40].try_into().unwrap());
+                let scope = u32::from_ne_bytes(record[60..64].try_into().unwrap());
                 SocketAddrV6::new(ip, port, 0, scope).into()
             }
             _ => return Err(invalid_record()),
         };
-        let transport = match record[43] {
+        let transport = match record[67] {
             6 => Transport::Tcp,
             17 => Transport::Udp,
             _ => return Err(invalid_record()),
         };
-        let received = usize::from(record[44]);
-        if received > 1 || record[45..] != [0; 3] {
+        let received = usize::from(record[68]);
+        if received > 1 || record[69..] != [0; 3] {
             return Err(invalid_record());
         }
-        let bytes = u32::from_ne_bytes(record[32..36].try_into().unwrap());
+        let bytes = u32::from_ne_bytes(record[56..60].try_into().unwrap());
         if bytes == 0 {
             return Err(invalid_record());
         }
-        let comm = &record[16..32];
+        let comm = &record[40..56];
         let comm = &comm[..comm
             .iter()
             .position(|&byte| byte == 0)
             .unwrap_or(comm.len())];
-        let app = (!comm.is_empty()).then(|| String::from_utf8_lossy(comm).trim().to_owned());
+        let app = (!comm.is_empty()).then(|| process_name(comm));
+        let executable = app.as_ref().and_then(|_| {
+            creator_path(Creator {
+                started_ns: u64::from_ne_bytes(record[16..24].try_into().unwrap()),
+                inode: u64::from_ne_bytes(record[24..32].try_into().unwrap()),
+                pid: u32::from_ne_bytes(record[32..36].try_into().unwrap()),
+                device: u32::from_ne_bytes(record[36..40].try_into().unwrap()),
+            })
+        });
         let key = Endpoint {
-            app: app.filter(|name| !name.is_empty()),
+            app,
+            executable,
             remote,
             transport,
         };
@@ -92,6 +137,7 @@ impl Batch {
         }
         self.totals.iter().map(|(key, &[sent, received])| AppDelta {
             app: key.app.as_deref(),
+            executable: key.executable.as_deref(),
             remote: key.remote,
             transport: key.transport,
             bytes: Bytes {
@@ -110,6 +156,9 @@ pub struct FlowEvents {
     pipe: File,
     buffer: [u8; RECORD_SIZE * 1024],
     partial: usize,
+    ticks_per_second: u64,
+    creators: HashMap<Creator, Option<String>>,
+    creator_order: VecDeque<Creator>,
 }
 
 impl FlowEvents {
@@ -171,6 +220,12 @@ impl FlowEvents {
             pipe,
             buffer: [0; RECORD_SIZE * 1024],
             partial: 0,
+            // SAFETY: sysconf reads a system constant.
+            ticks_per_second: unsafe { libc::sysconf(libc::_SC_CLK_TCK) }
+                .try_into()
+                .unwrap_or(0),
+            creators: HashMap::new(),
+            creator_order: VecDeque::new(),
         })
     }
 
@@ -188,7 +243,25 @@ impl FlowEvents {
                     let end = self.partial + count;
                     let (records, remainder) = self.buffer[..end].as_chunks::<RECORD_SIZE>();
                     for record in records {
-                        batch.push(record)?;
+                        batch.push(record, |creator| {
+                            if creator.pid == 0 || creator.started_ns == 0 || creator.inode == 0 {
+                                return None;
+                            }
+                            if let Some(path) = self.creators.get(&creator) {
+                                return path.clone();
+                            }
+                            if self.creators.len() >= CREATOR_CACHE_LIMIT {
+                                if let Some(oldest) = self.creator_order.pop_front() {
+                                    self.creators.remove(&oldest);
+                                }
+                            }
+                            let path = creator.executable(self.ticks_per_second);
+                            // Keep the result throughout the cache lifetime, including name-only
+                            // attribution after the original process has already exited.
+                            self.creators.insert(creator, path.clone());
+                            self.creator_order.push_back(creator);
+                            path
+                        })?;
                     }
                     self.partial = remainder.len();
                     self.buffer.copy_within(end - self.partial..end, 0);
@@ -208,6 +281,33 @@ mod tests {
     use std::{io::Write, os::fd::OwnedFd};
 
     #[test]
+    fn verifies_process_generation_and_executable_before_using_a_path() {
+        let process = Process::open(Path::new("/proc/self")).unwrap();
+        let (device, inode) = process.file_id().unwrap();
+        let ticks = process.start_ticks().unwrap();
+        let creator = Creator {
+            started_ns: ticks * 10_000_000,
+            inode,
+            pid: std::process::id(),
+            device,
+        };
+        assert_eq!(creator.executable(100), process.executable());
+        assert!(creator.executable(100).is_some());
+        assert!(Creator {
+            started_ns: creator.started_ns + 10_000_000,
+            ..creator
+        }
+        .executable(100)
+        .is_none());
+        assert!(Creator {
+            inode: inode + 1,
+            ..creator
+        }
+        .executable(100)
+        .is_none());
+    }
+
+    #[test]
     fn reads_partial_records_and_keeps_unresolved_ownership() -> io::Result<()> {
         let (consumer, mut producer) = io::pipe()?;
         producer.write_all(READY)?;
@@ -215,9 +315,9 @@ mod tests {
         let mut batch = Batch::default();
         let mut record = [0; RECORD_SIZE];
         record[..4].copy_from_slice(&[127, 0, 0, 1]);
-        record[32..36].copy_from_slice(&101_u32.to_ne_bytes());
-        record[40..42].copy_from_slice(&18080_u16.to_be_bytes());
-        record[42..45].copy_from_slice(&[4, 17, 1]);
+        record[56..60].copy_from_slice(&101_u32.to_ne_bytes());
+        record[64..66].copy_from_slice(&18080_u16.to_be_bytes());
+        record[66..69].copy_from_slice(&[4, 17, 1]);
         producer.write_all(&record[..43])?;
         events.drain(&mut batch)?;
         assert!(batch.is_empty());

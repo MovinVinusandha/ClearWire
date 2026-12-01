@@ -1,7 +1,13 @@
-use std::{fs, io, path::PathBuf, sync::Mutex};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs, io,
+    path::PathBuf,
+    sync::{mpsc, Mutex},
+};
 
 use tauri::Manager;
 
+mod labels;
 mod recording;
 mod storage;
 
@@ -50,9 +56,12 @@ impl From<history::Bytes> for ByteCounts {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Destination {
     app: Option<String>,
     remote: String,
+    process_names: BTreeSet<String>,
+    host_names: Option<labels::HostNames>,
     #[serde(flatten)]
     bytes: ByteCounts,
 }
@@ -71,6 +80,7 @@ struct History {
     bounds: Option<Period>,
     period: Option<Period>,
     destinations: Vec<Destination>,
+    applications: HashMap<String, labels::AppLabel>,
     interfaces: Vec<String>,
     interface_totals: Option<ByteCounts>,
     bucket_seconds: i64,
@@ -94,13 +104,36 @@ impl ReadError {
 
 #[tauri::command]
 async fn read_history(
+    app: tauri::AppHandle,
     path: Option<PathBuf>,
     period: Option<Period>,
     target: Target,
 ) -> Result<History, ReadError> {
-    tauri::async_runtime::spawn_blocking(move || read(path, period, target))
-        .await
-        .map_err(ReadError::from_error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut history = read(path, period, target)?;
+        let (send, receive) = mpsc::sync_channel(1);
+        app.run_on_main_thread(move || {
+            labels::LABELS.with_borrow_mut(|labels| {
+                for row in &mut history.destinations {
+                    if let Some(id) = row.app.as_deref() {
+                        if let Some(path) = id.strip_prefix("exe:") {
+                            if !history.applications.contains_key(id) {
+                                history
+                                    .applications
+                                    .insert(id.to_owned(), labels.application(path));
+                            }
+                        }
+                    }
+                    row.host_names = labels.destination(&row.remote);
+                }
+            });
+            let _ = send.send(history);
+        })
+        .map_err(ReadError::from_error)?;
+        receive.recv().map_err(ReadError::from_error)
+    })
+    .await
+    .map_err(ReadError::from_error)?
 }
 
 fn read(
@@ -148,12 +181,15 @@ fn read(
         period: snapshot.period.map(Period::from),
         interfaces: snapshot.interfaces,
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
+        applications: HashMap::new(),
         destinations: snapshot
             .destinations
             .into_iter()
             .map(|row| Destination {
                 app: row.app,
                 remote: row.remote,
+                process_names: row.process_names,
+                host_names: None,
                 bytes: row.bytes.into(),
             })
             .collect(),

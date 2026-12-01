@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     env,
     fs::{DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Write},
@@ -56,7 +56,9 @@ pub enum Transport {
 }
 
 pub struct AppDelta<'a> {
+    /// The recorded process name, or no owner if both identity fields are absent.
     pub app: Option<&'a str>,
+    pub executable: Option<&'a str>,
     pub remote: SocketAddr,
     pub transport: Transport,
     pub bytes: Bytes,
@@ -146,11 +148,14 @@ impl Recorder {
              CREATE INDEX IF NOT EXISTS interface_usage_name_time
                  ON interface_usage (interface, sampled_at);",
         )?;
-        if endpoint_expression(&schema)? == "remote" {
+        if !has_column(&schema, "transport")? {
             schema.execute(
                 "ALTER TABLE app_usage ADD COLUMN transport INTEGER NOT NULL DEFAULT 6",
                 [],
             )?;
+        }
+        if !has_column(&schema, "executable")? {
+            schema.execute("ALTER TABLE app_usage ADD COLUMN executable TEXT", [])?;
         }
         schema.execute(retention::CREATE_POLICY, [])?;
         schema.commit()?;
@@ -182,8 +187,8 @@ impl Recorder {
         let transaction = self.db.transaction()?;
         {
             let mut insert_app = transaction.prepare_cached(
-                "INSERT INTO app_usage (sampled_at, app, remote, received, sent, transport)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO app_usage (sampled_at, app, remote, received, sent, transport, executable)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for app in apps {
                 let (received, sent) = app.bytes.sql_values()?;
@@ -193,7 +198,8 @@ impl Recorder {
                     app.remote.to_string(),
                     received,
                     sent,
-                    app.transport as u8
+                    app.transport as u8,
+                    app.executable
                 ])?;
             }
             let mut insert_interface = transaction.prepare_cached(
@@ -256,7 +262,9 @@ pub enum Selection<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Destination {
+    /// The opaque application selection key. NULL denotes unattributed traffic.
     pub app: Option<String>,
+    pub process_names: BTreeSet<String>,
     pub remote: String,
     pub bytes: Bytes,
 }
@@ -315,42 +323,59 @@ fn process_start(pid: &str) -> io::Result<String> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing process start time"))
 }
 
-// TCP keeps the endpoint key used by preview clients. A socket address never
-// contains whitespace, so a UDP suffix makes a disjoint selection key.
-fn endpoint_expression(db: &Connection) -> rusqlite::Result<&'static str> {
-    let has_transport = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_usage') WHERE name = 'transport')",
-        [],
-        |row| row.get::<_, bool>(0),
-    )?;
-    Ok(if has_transport {
-        "CASE WHEN transport = 17 THEN remote || ' UDP' ELSE remote END"
-    } else {
-        "remote"
-    })
+fn has_column(db: &Connection, name: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_usage') WHERE name = ?1)",
+        [name],
+        |row| row.get(0),
+    )
+}
+
+struct AppColumns {
+    identity: &'static str,
+    endpoint: &'static str,
+}
+
+impl AppColumns {
+    fn read(db: &Connection) -> rusqlite::Result<Self> {
+        // The namespaces keep a path, a recorded name and NULL disjoint.
+        let identity = if has_column(db, "executable")? {
+            "COALESCE('exe:' || executable, 'name:' || app)"
+        } else {
+            "'name:' || app"
+        };
+        // TCP keeps the preview endpoint key. A socket address contains no whitespace.
+        let endpoint = if has_column(db, "transport")? {
+            "CASE WHEN transport = 17 THEN remote || ' UDP' ELSE remote END"
+        } else {
+            "remote"
+        };
+        Ok(Self { identity, endpoint })
+    }
 }
 
 fn application_totals(
     db: &Connection,
     range: Range,
-    endpoint: &str,
-) -> rusqlite::Result<Vec<Destination>> {
+    columns: &AppColumns,
+) -> Result<Vec<Destination>> {
+    let AppColumns { identity, endpoint } = columns;
     let mut statement = db.prepare(&format!(
-        "SELECT app, {endpoint} AS destination, SUM(received), SUM(sent) FROM app_usage
-         WHERE sampled_at >= ?1 AND sampled_at < ?2
-         GROUP BY app, destination ORDER BY app, destination"
+        "SELECT {identity} AS identity, {endpoint} AS destination, app, SUM(received), SUM(sent)
+         FROM app_usage WHERE sampled_at >= ?1 AND sampled_at < ?2
+         GROUP BY identity, destination, app"
     ))?;
-    let rows = statement.query_map(params![range.from, range.to], |row| {
-        Ok(Destination {
-            app: row.get(0)?,
-            remote: row.get(1)?,
-            bytes: Bytes {
-                received: row.get(2)?,
-                sent: row.get(3)?,
-            },
-        })
-    })?;
-    rows.collect()
+    let mut rows = statement.query(params![range.from, range.to])?;
+    let mut groups = AppGroups::default();
+    while let Some(row) = rows.next()? {
+        groups.add(
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            Sums([row.get(3)?, row.get(4)?]),
+        )?;
+    }
+    groups.destinations()
 }
 
 // Keep SQLite's NULL and signed SUM behavior while aggregating a full table
@@ -382,48 +407,71 @@ impl Sums {
     }
 }
 
+#[derive(Default)]
+struct AppGroups(HashMap<(Option<String>, String), (Sums, BTreeSet<String>)>);
+
+impl AppGroups {
+    fn add(
+        &mut self,
+        app: Option<String>,
+        remote: String,
+        name: Option<String>,
+        sample: Sums,
+    ) -> Result<()> {
+        let (totals, names) = self.0.entry((app, remote)).or_default();
+        names.extend(name);
+        totals.add(sample)
+    }
+
+    fn destinations(self) -> Result<Vec<Destination>> {
+        let mut groups: Vec<_> = self.0.into_iter().collect();
+        groups.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+        groups
+            .into_iter()
+            .map(|((app, remote), (totals, process_names))| {
+                Ok(Destination {
+                    app,
+                    process_names,
+                    remote,
+                    bytes: totals.bytes()?,
+                })
+            })
+            .collect()
+    }
+}
+
 fn full_app_history(
     db: &Connection,
     range: Range,
     bucket_seconds: i64,
     selection: Selection<'_>,
-    endpoint: &str,
+    columns: &AppColumns,
 ) -> Result<(Vec<Destination>, Vec<Bucket>)> {
+    let AppColumns { identity, endpoint } = columns;
     let mut statement = db.prepare(&format!(
-        "SELECT sampled_at, app, {endpoint}, received, sent FROM app_usage"
+        "SELECT sampled_at, {identity}, {endpoint}, app, received, sent FROM app_usage"
     ))?;
     let mut rows = statement.query([])?;
-    let mut groups = HashMap::<(Option<String>, String), Sums>::new();
+    let mut groups = AppGroups::default();
     let mut buckets = [None::<Sums>; 120];
     while let Some(row) = rows.next()? {
         let time: i64 = row.get(0)?;
         let app: Option<String> = row.get(1)?;
         let remote: String = row.get(2)?;
-        let sample = Sums([row.get(3)?, row.get(4)?]);
+        let sample = Sums([row.get(4)?, row.get(5)?]);
         let selected = match selection {
             Selection::All => true,
-            Selection::App(name) => app.as_deref() == name,
-            Selection::Endpoint(name, address) => app.as_deref() == name && remote == address,
+            Selection::App(id) => app.as_deref() == id,
+            Selection::Endpoint(id, address) => app.as_deref() == id && remote == address,
             Selection::Interface(_) => false,
         };
         if selected {
             let index = ((time - range.from) / bucket_seconds) as usize;
             buckets[index].get_or_insert_default().add(sample)?;
         }
-        groups.entry((app, remote)).or_default().add(sample)?;
+        groups.add(app, remote, row.get(3)?, sample)?;
     }
-    let mut groups: Vec<_> = groups.into_iter().collect();
-    groups.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
-    let destinations = groups
-        .into_iter()
-        .map(|((app, remote), totals)| {
-            Ok(Destination {
-                app,
-                remote,
-                bytes: totals.bytes()?,
-            })
-        })
-        .collect::<Result<_>>()?;
+    let destinations = groups.destinations()?;
     let buckets = buckets
         .into_iter()
         .enumerate()
@@ -500,10 +548,10 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         });
     };
     let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
-    let endpoint = endpoint_expression(&view)?;
+    let columns = AppColumns::read(&view)?;
     let destinations = if period.is_none() {
         let (destinations, buckets) =
-            full_app_history(&view, range, bucket_seconds, selection, endpoint)?;
+            full_app_history(&view, range, bucket_seconds, selection, &columns)?;
         if !matches!(selection, Selection::Interface(_)) {
             return Ok(Snapshot {
                 bounds,
@@ -517,7 +565,7 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         }
         destinations
     } else {
-        application_totals(&view, range, endpoint)?
+        application_totals(&view, range, &columns)?
     };
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
@@ -538,11 +586,12 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             interface_totals(&view, range.from, range.to, name)?,
         )
     } else {
+        let AppColumns { identity, endpoint } = columns;
         statement = view.prepare(&format!(
             "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
              FROM app_usage
              WHERE sampled_at >= ?1 AND sampled_at < ?2
-               AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR ({endpoint}) = ?6)
+               AND (?4 = 0 OR ({identity}) IS ?5) AND (?4 < 2 OR ({endpoint}) = ?6)
              GROUP BY bucket ORDER BY bucket"
         ))?;
         (
@@ -604,14 +653,20 @@ pub fn write_history(
         }
         return Ok(());
     }
-    let destinations =
-        application_totals(&view, Range::new(from, to)?, endpoint_expression(&view)?)?;
+    let destinations = application_totals(&view, Range::new(from, to)?, &AppColumns::read(&view)?)?;
     writeln!(out, "Application\tRemote destination\tReceived B\tSent B")?;
     for row in destinations {
+        let names = row
+            .process_names
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
         let name = match row.app.as_deref() {
-            None => "Unattributed",
-            Some("Unattributed") => "\"Unattributed\"",
-            Some(name) => name,
+            None => "Unattributed".to_owned(),
+            Some(id) if id.starts_with("exe:") => format!("{names} [{}]", id[4..].escape_debug()),
+            Some("name:Unattributed") => "\"Unattributed\"".to_owned(),
+            Some(_) => names,
         };
         writeln!(
             out,
@@ -741,9 +796,9 @@ mod tests {
             assert_eq!(flow_coverage(&path)?, Some(false));
 
             let period = Range::new(10, 12)?;
-            let tcp = Selection::Endpoint(app, remote);
+            let tcp = Selection::Endpoint(Some("name:fixture"), remote);
             let udp_label = format!("{remote} UDP");
-            let udp = Selection::Endpoint(app, &udp_label);
+            let udp = Selection::Endpoint(Some("name:fixture"), &udp_label);
             let preview = browse(&path, Some(period), tcp)?;
             assert_eq!(preview.destinations.len(), 1);
             assert_eq!(preview.buckets[0].bytes.received, Some(12));
@@ -756,6 +811,7 @@ mod tests {
                 11,
                 [AppDelta {
                     app,
+                    executable: None,
                     remote: remote.parse()?,
                     transport: Transport::Udp,
                     bytes: Bytes {
@@ -789,6 +845,98 @@ mod tests {
     }
 
     #[test]
+    fn executable_identity_groups_restarts_and_preserves_name_only_history() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-monitor-identity-{}-{nonce}.sqlite3",
+            std::process::id()
+        ));
+        let result = (|| -> Result<()> {
+            let remote = "[fe80::12%4]:8080";
+            let write = |time, name, executable, transport, sent| -> Result<()> {
+                Recorder::open(&path)?.write(
+                    time,
+                    [AppDelta {
+                        app: Some(name),
+                        executable,
+                        remote: remote.parse()?,
+                        transport,
+                        bytes: Bytes {
+                            received: Some(0),
+                            sent: Some(sent),
+                        },
+                    }]
+                    .into_iter(),
+                    std::iter::empty(),
+                )
+            };
+            write(10, "same-worker", None, Transport::Tcp, 9)?;
+            write(
+                11,
+                "same-worker",
+                Some("/opt/alpha/worker"),
+                Transport::Tcp,
+                10,
+            )?;
+            write(
+                12,
+                "same-worker",
+                Some("/opt/beta/worker"),
+                Transport::Tcp,
+                30,
+            )?;
+            write(
+                13,
+                "other-name",
+                Some("/opt/alpha/worker"),
+                Transport::Tcp,
+                20,
+            )?;
+            write(
+                14,
+                "same-worker",
+                Some("/opt/alpha/worker"),
+                Transport::Udp,
+                40,
+            )?;
+            let alpha = Some("exe:/opt/alpha/worker");
+            let udp = format!("{remote} UDP");
+            let before = std::fs::read(&path)?;
+            for period in [None, Some(Range::new(10, 15)?)] {
+                for (selection, expected) in [
+                    (Selection::App(alpha), 70),
+                    (Selection::App(Some("exe:/opt/beta/worker")), 30),
+                    (Selection::App(Some("name:same-worker")), 9),
+                    (Selection::Endpoint(alpha, remote), 30),
+                    (Selection::Endpoint(alpha, &udp), 40),
+                ] {
+                    let snapshot = browse(&path, period, selection)?;
+                    assert_eq!(snapshot.destinations.len(), 4);
+                    let tcp = snapshot
+                        .destinations
+                        .iter()
+                        .find(|row| row.app.as_deref() == alpha && row.remote == remote)
+                        .unwrap();
+                    assert_eq!(
+                        tcp.process_names,
+                        ["other-name".into(), "same-worker".into()].into()
+                    );
+                    let sent: u64 = snapshot
+                        .buckets
+                        .iter()
+                        .filter_map(|bucket| bucket.bytes.sent)
+                        .sum();
+                    assert_eq!(sent, expected);
+                }
+            }
+            assert_eq!(std::fs::read(&path)?, before);
+            Ok(())
+        })();
+        std::fs::remove_file(&path)?;
+        result
+    }
+
+    #[test]
     fn reopens_history_and_groups_a_half_open_range() -> Result<()> {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = env::temp_dir().join(format!(
@@ -800,6 +948,7 @@ mod tests {
             assert!(matches!(Recorder::open(&path), Err(error) if error.is::<RecorderBusy>()));
             let row = |app, remote: &str, received, sent| AppDelta {
                 app,
+                executable: None,
                 remote: remote.parse().unwrap(),
                 transport: Transport::Tcp,
                 bytes: Bytes { received, sent },
@@ -875,7 +1024,7 @@ mod tests {
             let endpoint = browse(
                 &path,
                 Some(period),
-                Selection::Endpoint(Some("curl"), remote),
+                Selection::Endpoint(Some("name:curl"), remote),
             )?;
             assert_eq!(endpoint.bounds, Some(Range::new(10, 13)?));
             assert_eq!(endpoint.period, Some(period));
@@ -891,7 +1040,7 @@ mod tests {
                 .filter_map(|row| row.bytes.sent)
                 .sum();
             assert_eq!((received, sent), (250, 6));
-            let app = browse(&path, Some(period), Selection::App(Some("curl")))?;
+            let app = browse(&path, Some(period), Selection::App(Some("name:curl")))?;
             assert_eq!(
                 app.buckets[0].bytes,
                 Bytes {

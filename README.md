@@ -111,7 +111,11 @@ The window opens the [default recorder database](#record-and-query-local-usage) 
 
 The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded traffic timestamp.
 
-Select an application in the tree, then expand it to select an endpoint. Open **Interfaces** to select a recorded interface by name, including one that has since disconnected. The graph and Summary switch together and keep the current time range. The arrow keys move and expand branches, and Enter or Space selects the focused row.
+Select an application in the tree, then expand it to select an endpoint. The tree, rankings, graph, and Summary use the same selection and time range. The arrow keys move and expand branches, and Enter or Space selects the focused row. Open **Interfaces** to select a recorded interface by name, including one that has since disconnected.
+
+Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed desktop entry that launches the executable directly can supply its display name and icon. The timeline falls back to the recorded Linux process name and a generic icon when that match is uncertain. The Summary shows the recorded name, verified path when available, and matched desktop entry. Search by display name, recorded process name, destination label or raw endpoint.
+
+Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` appears alongside the raw endpoint. Summary identifies the local naming source and lists the aliases when an IP has several local names. Those aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
 
 The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** below the main graph, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
 
@@ -245,9 +249,11 @@ cargo run --locked -- history --db "$db" --from "$from" --to "$to"
 cargo run --locked -- history --db "$db" --from "$from" --to "$to" --interface lo
 ```
 
-The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. UDP endpoints end in `UDP` in the CLI and desktop tree. TCP endpoints retain the address-only label used by the preview. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
+The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. The desktop tree and Summary identify TCP and UDP explicitly. CLI history keeps the preview format, with a `UDP` suffix on UDP endpoints. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
 
-For sampled TCP, the application key is the Linux process name from `/proc/<pid>/comm` at the newer sample, using the lowest visible owning PID for a shared socket. Successive processes with the same name share one history group. Distinct programs with the same name, including names truncated by Linux, also share that group. Sockets with no resolvable owner are saved under `Unattributed`.
+For sampled TCP, each delta uses the lowest visible owning PID at the newer sample. The recorder matches descriptors and reads the process name and executable through the same open `/proc` process directory, which guards against PID reuse during lookup. If the owner is visible but the executable path cannot be verified, history groups those bytes by the recorded process name. If no owner is visible, history records the bytes under **Unattributed**. When a process exits before sampling, already committed rows keep their original identity. The collector can miss a short connection completely or record counters for a surviving socket without a visible owner.
+
+CLI history appends a verified executable path in brackets. Older process-name-only rows keep their original totals in the process-name group. Browsing an older archive in the desktop or CLI uses read-only queries. The recorder adds the optional executable column when it opens an archive for writing.
 
 ### Recording coverage
 
@@ -257,7 +263,7 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 ### Enable enhanced TCP and UDP recording
 
-The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, and the BPF ring buffer. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
+The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, the BPF ring buffer, and kernel BTF at `/sys/kernel/btf/vmlinux`. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
 
 Build from a trusted checkout. Stop the packaged user service if it owns the default database, then run the helper and recorder in the foreground from your normal account. The example uses the current user's systemd slice, including its session and user services. Choose a narrower cgroup directory to observe fewer processes. Use a CLI built from this revision. For a source build, run `cargo build --release --locked` and use `./target/release/traffic-monitor` in place of `traffic-monitor` below.
 
@@ -277,7 +283,7 @@ The CLI reports **TCP and UDP flow events** when the helper is attached. The des
 
 - Each direction counts TCP or UDP payload bytes in socket-associated packets seen at the cgroup IP ingress and egress hooks. IP and transport headers, TCP ACKs and FINs with no payload, and other protocols contribute no bytes. TCP retransmissions and duplicate arrivals count when they pass the hooks. Receive can precede an application read, and the kernel or network may still drop a packet after a hook. QUIC is recorded as UDP.
 - IPv4 and IPv6 addresses and ports come from each packet. An unconnected UDP socket can therefore have separate rows for each peer, including its replies. Loopback has one observation for each local socket, and sent and received are relative to that socket.
-- The application is the socket creator's Linux process name. Accepted TCP sockets inherit the listening socket's name. A shared or passed socket keeps that name, even when another process uses it. Sockets created before attachment and sockets with missing owner data are recorded under **Unattributed**. Short-lived processes can exit before the next sample and retain their recorded attribution.
+- The helper captures the socket creator’s process name, PID, process start time, and executable device and inode at socket creation. The recorder uses the start time and file identity to verify the live executable before it records a path. If the creator exits before that lookup or the recorder cannot read the executable, the captured process name still survives. Verified paths already cached survive exit. Accepted TCP sockets inherit the listening socket’s attribution. A shared or passed socket keeps its creator’s attribution. Sockets created before attachment or missing owner data appear under **Unattributed**. Rebuild the helper and its BPF object together with the recorder because the event format changed.
 - The recorder commits batches about once per second and timestamps each batch at the sample time. Enhanced TCP replaces TCP polling while the helper is active. Interface counters remain independent. Historic sampled TCP and packet-based TCP can appear together in a time range and retain their respective semantics.
 - When the kernel event ring or the recorder's per-sample endpoint limit fills, the collector logs the dropped event count to stderr and the recorded totals can be low. Bytes cannot be reconstructed from dropped events, downtime, or unflushed batches after a crash. Packets without a supported socket or transport header are outside enhanced coverage. This includes raw or forwarded traffic, fragments presented to the hook before reassembly, and IPv6 extension chains beyond the parser's six-header limit.
 
@@ -301,7 +307,7 @@ For the default collector, run `python3 scripts/flow-fixture.py --recorder "$PWD
 
 ## Product direction
 
-1. Extend Linux application and endpoint accounting to more deployment environments.
+1. Add geographic context and a map to the Traffic timeline.
 2. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).

@@ -4,19 +4,41 @@
 #include <linux/ipv6.h>
 #include <linux/tcp.h>
 #include <linux/udp.h>
+#include <bpf/bpf_core_read.h>
 #include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
 #include "event.h"
 
-struct owner {
-    char app[16];
-};
+/* CO-RE reads only the executable's file identity and the process start time.
+ * The executable path is verified in userspace if the process is still visible. */
+struct super_block {
+    __u32 s_dev;
+} __attribute__((preserve_access_index));
+
+struct inode {
+    unsigned long i_ino;
+    struct super_block *i_sb;
+} __attribute__((preserve_access_index));
+
+struct file {
+    struct inode *f_inode;
+} __attribute__((preserve_access_index));
+
+struct mm_struct {
+    struct file *exe_file;
+} __attribute__((preserve_access_index));
+
+struct task_struct {
+    struct task_struct *group_leader;
+    struct mm_struct *mm;
+    __u64 start_boottime;
+} __attribute__((preserve_access_index));
 
 struct {
     __uint(type, BPF_MAP_TYPE_SK_STORAGE);
     __uint(map_flags, BPF_F_NO_PREALLOC | BPF_F_CLONE);
     __type(key, int);
-    __type(value, struct owner);
+    __type(value, struct flow_owner);
 } owners SEC(".maps");
 
 struct {
@@ -35,9 +57,17 @@ SEC("cgroup/sock_create")
 int remember_owner(struct bpf_sock *sock)
 {
     if (sock->protocol == IPPROTO_TCP || sock->protocol == IPPROTO_UDP) {
-        struct owner *owner = bpf_sk_storage_get(&owners, sock, 0, BPF_SK_STORAGE_GET_F_CREATE);
-        if (owner)
+        struct flow_owner *owner = bpf_sk_storage_get(&owners, sock, 0, BPF_SK_STORAGE_GET_F_CREATE);
+        if (owner) {
+            struct task_struct *task = bpf_get_current_task_btf();
+            struct task_struct *leader = BPF_CORE_READ(task, group_leader);
+            struct inode *inode = BPF_CORE_READ(task, mm, exe_file, f_inode);
+            owner->pid = bpf_get_current_pid_tgid() >> 32;
+            owner->started_ns = BPF_CORE_READ(leader, start_boottime);
+            owner->inode = BPF_CORE_READ(inode, i_ino);
+            owner->device = BPF_CORE_READ(inode, i_sb, s_dev);
             bpf_get_current_comm(owner->app, sizeof(owner->app));
+        }
     }
     return 1;
 }
@@ -128,9 +158,9 @@ static __always_inline int account(struct __sk_buff *skb, int received)
     sock = bpf_sk_fullsock(sock);
     if (!sock || sock->protocol != event.protocol)
         return 1;
-    struct owner *owner = bpf_sk_storage_get(&owners, sock, 0, 0);
+    struct flow_owner *owner = bpf_sk_storage_get(&owners, sock, 0, 0);
     if (owner)
-        __builtin_memcpy(event.app, owner->app, sizeof(event.app));
+        event.owner = *owner;
 
     if (bpf_ringbuf_output(&events, &event, sizeof(event), 0)) {
         __u32 zero = 0;
