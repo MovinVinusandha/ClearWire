@@ -286,6 +286,7 @@ function App() {
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
+  const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
   const selection = request.target;
   const current = result?.request === request && result.refresh === refresh ? result : undefined;
   const history = current && "data" in current ? current.data : undefined;
@@ -322,7 +323,12 @@ function App() {
         return next;
       });
     }
-    if (targetKey(selection) !== targetKey(target)) setRequest({ ...request, target });
+    if (targetKey(selection) !== targetKey(target)) {
+      const name = targetName(target);
+      const context = target.kind === "endpoint" ? ` for ${targetName({ kind: "app", app: target.app })}` : "";
+      setSelectionAnnouncement(`Selected ${name}${context}.`);
+      setRequest({ ...request, target });
+    }
   }
 
   function changePeriod(period: Period | null) {
@@ -397,8 +403,8 @@ function App() {
               {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
             </p>
           </header>
-          <div className="sr-only" role="status">
-            {pending ? "Loading history…" : history ? `History loaded for ${targetName(selection)}.` : ""}
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {selectionAnnouncement}
           </div>
           {pending ? (
             <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span><h2>Loading History…</h2></div>

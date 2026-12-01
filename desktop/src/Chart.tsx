@@ -46,6 +46,18 @@ function slotRate(slot: Slot, key: keyof typeof directionLabel) {
   return bandwidthRate(slot.bucket?.[key] ?? null, slot.to - slot.from);
 }
 
+function describeBucket(slot: Slot) {
+  const bytes = slot.bucket;
+  const details = bytes
+    ? directions.map((key) => {
+        const value = bytes[key];
+        if (value === null) return `${directionLabel[key]} unavailable`;
+        return `${directionLabel[key]} ${exactBytes(value).replace(/\sB$/, " bytes")}, ${bandwidthLabel(slotRate(slot, key))}`;
+      }).join(". ")
+    : "No recorded deltas";
+  return `${dateTime(slot.from)} UTC. ${details}.`;
+}
+
 function findPeak(slots: Slot[]) {
   const peaks = slots.map((slot) => Math.max(...directions.map((key) => slotRate(slot, key) ?? 0)));
   const peak = Math.max(...peaks);
@@ -164,6 +176,7 @@ function areaPaths(slots: Slot[], direction: keyof typeof directionLabel, period
 
 export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode: ChartMode }) {
   const [inspected, setInspected] = useState<number | null>(null);
+  const [inspectionAnnouncement, setInspectionAnnouncement] = useState("");
   const [hovered, setHovered] = useState<{ index: number; x: number; y: number } | null>(null);
   const [drag, setDrag] = useState<{ start: number; end: number } | null>(null);
   const duration = period.to - period.from;
@@ -180,13 +193,12 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
   const index = hovered?.index ?? inspected ?? peakIndex;
   const current = slots[index];
   const bucket = current.bucket;
-  const inspection = bucket
-    ? directions.map((key) => `${directionLabel[key]} ${exactBytes(bucket[key])}`).join(", ")
-    : "No recorded deltas";
-
   function inspect(next: number) {
+    const nextIndex = Math.max(0, Math.min(slots.length - 1, next));
+    if (nextIndex === index) return;
+    setInspectionAnnouncement(describeBucket(slots[nextIndex]));
     setHovered(null);
-    setInspected(Math.max(0, Math.min(slots.length - 1, next)));
+    setInspected(nextIndex);
   }
 
   function pointerIndex(event: PointerEvent<HTMLDivElement>) {
@@ -322,10 +334,12 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
       </div>
       <div className="inspection">
         <div className="inspection-results">
-          <div className="bucket-time" title={`[${current.from}, ${current.to})`}>
-            <time dateTime={new Date(current.from * 1000).toISOString()}>{dateTime(current.from)} UTC</time>
-            <span>{current.bucket ? `${decimal.format(current.to - current.from)} s interval` : "No recorded deltas"}</span>
-          </div>
+          <p className="bucket-time" tabIndex={0}>
+            <span className="sr-only">Current bucket. {describeBucket(current)}</span>
+            <time aria-hidden="true" dateTime={new Date(current.from * 1000).toISOString()}
+              title={`[${current.from}, ${current.to})`}>{dateTime(current.from)} UTC</time>
+            <span aria-hidden="true">{current.bucket ? `${decimal.format(current.to - current.from)} s interval` : "No recorded deltas"}</span>
+          </p>
           {directions.map((key) => {
             const bytes = current.bucket?.[key] ?? null;
             const value = bandwidthRate(bytes, current.to - current.from);
@@ -346,7 +360,7 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
               aria-disabled={index === 0} onClick={() => inspect(index - 1)}>
               <Icon name="left" />
             </button>
-            <output className="sr-only">{dateTime(current.from)} UTC. {inspection}</output>
+            <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{inspectionAnnouncement}</span>
             <button type="button" className="icon-button" aria-label="Next Bucket" title="Next Bucket"
               aria-disabled={index === slots.length - 1} onClick={() => inspect(index + 1)}>
               <Icon name="right" />

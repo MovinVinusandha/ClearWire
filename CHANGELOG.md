@@ -9,3 +9,4 @@
 - Redesigned the desktop history browser with continuous light panes, clearer sent and received totals, and a compact time-range control and peak-zoom overview.
 - Added time-window navigation and a time-zoom slider, and improved chart readability across large bandwidth differences.
 - Added solid area and stacked bar chart styles with hover details, kept Top Applications selectable across filters, and simplified the history toolbar and selected-period totals.
+- Made the current bucket readout reachable by keyboard and added screen-reader status text for selections and bucket changes.
