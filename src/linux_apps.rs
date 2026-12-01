@@ -369,7 +369,7 @@ fn app_deltas<'a>(
 type Interfaces = BTreeMap<String, (u32, u64, u64)>;
 
 fn interface_snapshot() -> io::Result<Interfaces> {
-    Ok(crate::snapshot()?
+    Ok(crate::interfaces::snapshot()?
         .into_iter()
         .filter_map(|(name, (rx, tx))| {
             let c_name = CString::new(name.as_bytes()).ok()?;
@@ -394,7 +394,8 @@ fn interface_deltas<'a>(
     })
 }
 
-pub fn record(mut recorder: Recorder) -> Result<()> {
+/// Sample until the caller declines to wait for the next sample.
+pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) -> Result<()> {
     let mut previous_sockets = BTreeMap::new();
     let mut previous_interfaces = BTreeMap::new();
     loop {
@@ -420,7 +421,9 @@ pub fn record(mut recorder: Recorder) -> Result<()> {
         )?;
         previous_sockets = sockets;
         previous_interfaces = interfaces;
-        thread::sleep(Duration::from_secs(1).saturating_sub(started.elapsed()));
+        if !wait(Duration::from_secs(1).saturating_sub(started.elapsed())) {
+            return Ok(());
+        }
     }
 }
 

@@ -1,4 +1,8 @@
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::PathBuf, sync::Mutex};
+
+use tauri::Manager;
+
+mod recording;
 
 use serde::{Deserialize, Serialize};
 use traffic_monitor::history::{self, Range, Selection};
@@ -161,7 +165,16 @@ fn read(
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![read_history])
-        .run(tauri::generate_context!())
-        .expect("could not run Traffic Monitor");
+        .manage(Mutex::new(recording::Recording::default()))
+        .invoke_handler(tauri::generate_handler![read_history, recording::recording])
+        .build(tauri::generate_context!())
+        .expect("could not build Traffic Monitor")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Mutex<recording::Recording>>()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .shutdown();
+            }
+        });
 }

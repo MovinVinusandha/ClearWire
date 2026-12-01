@@ -1,8 +1,8 @@
 # Traffic Monitor
 
-A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app follows recent recorded TCP traffic and browses history by application and endpoint.
+A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app shows recent recorded TCP traffic and browses history by application and endpoint.
 
-## Browse history on Linux
+## Record and browse traffic on Linux
 
 Use a current stable Rust toolchain, Node.js 22.12 or later (a supported LTS release), npm, and a graphical Linux session. Install a C toolchain, `pkg-config`, the SQLite development library, GTK 3, and WebKitGTK 4.1. On Debian or Ubuntu the main packages are `build-essential pkg-config libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev`. On Fedora install `gcc pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel`. See [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) for distribution-specific setup.
 
@@ -20,7 +20,9 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 ./desktop/src-tauri/target/release/traffic-monitor-desktop
 ```
 
-The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded TCP timestamp. Start recording separately with `cargo run --locked -- record`.
+The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Run `cargo run --locked -- record` to start recording. The desktop shows **Recording** even while the network is idle. Press Ctrl+C in the terminal that started the recorder to stop it. You can keep browsing committed history after the recorder stops.
+
+The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded TCP timestamp.
 
 Select an application in the tree, then expand it to select an endpoint. The arrow keys move and expand branches, and Enter or Space selects the focused row. The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** below the main graph, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored TCP delta. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
 
@@ -75,7 +77,7 @@ Look for the `curl` row with remote endpoint `127.0.0.1:18080`. Its received byt
 
 The Linux build uses the system SQLite library. Install its development package and `pkg-config` before building. Recording is opt-in. Run `cargo run --locked -- record` and press Ctrl+C to stop. Both live modes continue to work without opening a history database.
 
-The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. Both commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions. Run one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. The database grows as long as recording continues.
+The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. The database grows as long as recording continues.
 
 For a temporary test, run the following and start the loopback download above in a second terminal while the recorder is running. After the download, press Ctrl+C in the recorder terminal and run the history queries there.
 

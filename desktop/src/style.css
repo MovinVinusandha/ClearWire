@@ -278,6 +278,42 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .center-panel:focus-visible { outline-offset: -2px; }
 .chart-heading { flex: none; padding: 12px 16px 10px; border-bottom: 1px solid #e6e7e8; }
 .chart-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.recording-controls { display: grid; gap: 3px; margin-top: 8px; }
+.recording-row, .recording-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.recording-button {
+  border-color: var(--line);
+  background: #ffffffa8;
+  font-weight: 650;
+}
+.recording-button[aria-disabled="true"]:hover { background: #ffffffa8; }
+.recording-status {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  min-width: 0;
+  font-weight: 600;
+}
+.recording-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.recording-dot[data-active="true"] { background: #9b374e; }
+.recording-error {
+  display: block;
+  font-size: .86rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  color: #8a3045;
+}
+
 .chart-mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: #ebedf0; }
 .chart-mode button { min-height: 23px; padding: 2px 7px; white-space: nowrap; font-size: .83rem; }
 .chart-mode button[aria-pressed="true"] { background: white; box-shadow: 0 1px 2px #222a3722; }

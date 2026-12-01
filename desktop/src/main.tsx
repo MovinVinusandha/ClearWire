@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
 import {
@@ -10,7 +11,6 @@ import {
 import { defaultWindowSeconds, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
 import "./style.css";
 
-const recorderCommand = "cargo run --locked -- record";
 const recentRanges = [
   { seconds: defaultWindowSeconds, label: "Last 5 Minutes" },
   { seconds: 3600, label: "Last Hour" },
@@ -362,9 +362,7 @@ function App() {
                   Latest recorded TCP data
                   <time dateTime={new Date((rangeBounds.to - 1) * 1000).toISOString()}>{dateTime(rangeBounds.to - 1)} UTC</time>
                 </small>
-              ) : history && (
-                <small className="recorded-at muted">To start recording, run <code translate="no">{recorderCommand}</code></small>
-              )}
+              ) : null}
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {
@@ -389,6 +387,7 @@ function App() {
               <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
               {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
             </p>
+            <RecordingControls />
           </header>
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {selectionAnnouncement}
@@ -406,8 +405,6 @@ function App() {
               {error.kind === "missing" ? (
                 <>
                   <h2>History Database Missing</h2>
-                  <p>Start the recorder to create the default database. Traffic checks automatically.</p>
-                  <code translate="no">{recorderCommand}</code>
                 </>
               ) : (
                 <>

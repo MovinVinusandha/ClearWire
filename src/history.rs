@@ -1,10 +1,12 @@
 use std::{
     env,
-    fs::{File, OpenOptions},
+    fs::{DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Write},
     net::SocketAddr,
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use rusqlite::{params, Connection, OpenFlags};
@@ -47,6 +49,21 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    pub fn is_locked(path: &Path) -> io::Result<bool> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        // Take a shared lock on a read-only descriptor. It conflicts with the
+        // recorder's exclusive lock and leaves SQLite's own locks alone.
+        match file.try_lock_shared() {
+            Ok(()) => Ok(false),
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let lock = OpenOptions::new()
             .read(true)
@@ -57,8 +74,26 @@ impl Recorder {
             .open(path)?;
         // On Linux, flock is independent of SQLite's record locks. History readers
         // can still open the database while this process holds the recorder lock.
-        lock.try_lock()
-            .map_err(|error| io::Error::other(format!("cannot lock recorder database: {error}")))?;
+        let deadline = Instant::now() + Duration::from_millis(100);
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                // A brief shared status probe can contend with this start too.
+                Err(TryLockError::WouldBlock)
+                    if Instant::now() < deadline && !Self::is_locked(path)? =>
+                {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "the recorder database is busy",
+                    )
+                    .into());
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.execute_batch(
             "BEGIN;
@@ -117,6 +152,16 @@ impl Recorder {
         transaction.commit()?;
         Ok(())
     }
+}
+
+pub fn create_default_directory(path: &Path) -> io::Result<()> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing database directory"))?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

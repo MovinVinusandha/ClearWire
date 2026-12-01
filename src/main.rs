@@ -1,47 +1,15 @@
 use std::{
-    collections::BTreeMap,
-    fs, io, thread,
+    io, thread,
     time::{Duration, Instant},
 };
 
+use traffic_monitor::interfaces::snapshot;
 #[cfg(target_os = "linux")]
-use traffic_monitor::history;
-#[cfg(target_os = "linux")]
-mod linux_apps;
+use traffic_monitor::{history, linux_apps};
 
 const USAGE: &str = "usage: traffic-monitor [--apps]
        traffic-monitor record [--db PATH]
        traffic-monitor history --from UNIX_SECONDS --to UNIX_SECONDS [--interface NAME] [--db PATH]";
-
-fn counters(input: &str) -> io::Result<BTreeMap<String, (u64, u64)>> {
-    input
-        .lines()
-        .skip(2)
-        .map(|line| {
-            let invalid = || {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid Linux interface counters",
-                )
-            };
-            let (name, values) = line.rsplit_once(':').ok_or_else(invalid)?;
-            let mut fields = values.split_whitespace();
-            let rx = fields
-                .next()
-                .and_then(|v| v.parse().ok())
-                .ok_or_else(invalid)?;
-            let tx = fields
-                .nth(7)
-                .and_then(|v| v.parse().ok())
-                .ok_or_else(invalid)?;
-            Ok((name.trim().to_owned(), (rx, tx)))
-        })
-        .collect()
-}
-
-fn snapshot() -> io::Result<BTreeMap<String, (u64, u64)>> {
-    counters(&fs::read_to_string("/proc/net/dev")?)
-}
 
 fn main() -> std::process::ExitCode {
     if let Err(error) = run() {
@@ -77,7 +45,7 @@ fn history_command(
     mut args: impl Iterator<Item = std::ffi::OsString>,
 ) -> history::Result<()> {
     use history::{default_path, write_history, Recorder};
-    use std::{fs::DirBuilder, os::unix::fs::DirBuilderExt, path::PathBuf};
+    use std::path::PathBuf;
 
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, USAGE);
     let mut database = None;
@@ -112,14 +80,14 @@ fn history_command(
     let path = std::path::absolute(path)?;
     if record {
         if use_default {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(path.parent().unwrap())?;
+            history::create_default_directory(&path)?;
         }
         let recorder = Recorder::open(&path)?;
         eprintln!("Recording usage to {}", path.display());
-        return linux_apps::record(recorder);
+        return linux_apps::record(recorder, |delay| {
+            thread::sleep(delay);
+            true
+        });
     }
     match (from, to) {
         (Some(from), Some(to)) if from >= 0 && from < to => {
@@ -154,10 +122,4 @@ fn interfaces() -> io::Result<()> {
         previous = current;
         start = now;
     }
-}
-
-#[test]
-fn reads_receive_and_transmit_byte_columns() {
-    let sample = "header\nheader\n eth0: 1024 2 0 0 0 0 0 0 4096 3 0 0 0 0 0 0";
-    assert_eq!(counters(sample).unwrap()["eth0"], (1024, 4096));
 }
