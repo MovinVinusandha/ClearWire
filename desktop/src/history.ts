@@ -4,7 +4,8 @@ export type Period = { from: number; to: number };
 export type Target =
   | { kind: "all" }
   | { kind: "app"; app: string | null }
-  | { kind: "endpoint"; app: string | null; remote: string };
+  | { kind: "endpoint"; app: string | null; remote: string }
+  | { kind: "interface"; name: string };
 
 export type ByteCounts = { received: string | null; sent: string | null };
 export type Destination = ByteCounts & { app: string | null; remote: string };
@@ -14,6 +15,8 @@ export type History = {
   bounds: Period | null;
   period: Period | null;
   destinations: Destination[];
+  interfaces: string[];
+  interfaceTotals: ByteCounts | null;
   bucketSeconds: number;
   buckets: Bucket[];
 };
@@ -41,6 +44,7 @@ export function targetKey(target: Target) {
     case "all": return "all";
     case "app": return JSON.stringify([target.app]);
     case "endpoint": return JSON.stringify([target.app, target.remote]);
+    case "interface": return JSON.stringify(["interface", target.name, null]);
   }
 }
 
@@ -54,10 +58,12 @@ export function targetName(target: Target) {
     case "all": return "All observed TCP traffic";
     case "app": return appName(target.app);
     case "endpoint": return target.remote;
+    case "interface": return `Interface · ${target.name}`;
   }
 }
 
 export function destinationsFor(destinations: Destination[], target: Target) {
+  if (target.kind === "interface") return [];
   return destinations.filter((row) => target.kind === "all" ||
     (target.app === row.app && (target.kind === "app" || target.remote === row.remote)));
 }

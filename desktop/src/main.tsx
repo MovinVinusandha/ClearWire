@@ -253,7 +253,7 @@ function Summary({ catalog, period, totals, selection, onSelect }: {
       </header>
       <div className="summary-content">
         <section className="bandwidth-summary" aria-labelledby="bandwidth-total-title">
-          <h3 id="bandwidth-total-title">Bandwidth Total</h3>
+          <h3 id="bandwidth-total-title">{selection.kind === "interface" ? "Recorded Usage" : "Bandwidth Total"}</h3>
           <dl className="totals">
             {directions.map((key) => (
               <div className={`total-card ${key}`} key={key}>
@@ -275,7 +275,7 @@ function Summary({ catalog, period, totals, selection, onSelect }: {
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
         </section>
-        {catalog && (
+        {catalog && selection.kind !== "interface" && (
           <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
             onSelect={onSelect} />
         )}
@@ -292,7 +292,7 @@ function App() {
   const [request, setRequest] = useState<TrafficRequest>({
     range: { seconds: defaultWindowSeconds }, target: ALL,
   });
-  const [expanded, setExpanded] = useState(() => new Set(["all"]));
+  const [expanded, setExpanded] = useState(() => new Set(["all", "interfaces"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
@@ -308,7 +308,9 @@ function App() {
       setRevealTarget({ key: targetKey(target) });
       setExpanded((previous) => {
         const next = new Set(previous).add("all");
-        if (target.kind !== "all") next.add(targetKey({ kind: "app", app: target.app }));
+        if (target.kind === "app" || target.kind === "endpoint") {
+          next.add(targetKey({ kind: "app", app: target.app }));
+        }
         return next;
       });
     }
@@ -326,13 +328,15 @@ function App() {
     changeRange({ period });
   }
 
-  const currentTotals = sumBytes(destinationsFor(history?.destinations ?? [], selection));
+  const currentTotals = selection.kind === "interface"
+    ? history?.interfaceTotals ?? { received: null, sent: null }
+    : sumBytes(destinationsFor(history?.destinations ?? [], selection));
 
   return (
     <>
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
-        <AppTree destinations={shown?.destinations ?? []}
+        <AppTree destinations={shown?.destinations ?? []} interfaces={shown?.interfaces ?? []}
           selection={selection} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
@@ -351,15 +355,15 @@ function App() {
                   </span>
                 ))}
               </div>
-              {shown?.period && (
-                <Overview period={shown.period} seconds={shown.bucketSeconds} buckets={shown.buckets}
+              {history?.period && (
+                <Overview period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
                   onZoom={changePeriod} />
               )}
               <RangeControls period={rangePeriod} bounds={rangeBounds} range={request.range}
                 pending={pending} onChange={changeRange} />
               {rangeBounds ? (
                 <small className="recorded-at muted">
-                  Latest recorded TCP data
+                  Latest recorded traffic
                   <time dateTime={new Date((rangeBounds.to - 1) * 1000).toISOString()}>{dateTime(rangeBounds.to - 1)} UTC</time>
                 </small>
               ) : null}
@@ -418,13 +422,14 @@ function App() {
             <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
               onZoom={changePeriod} mode={chartMode}
               emptyMessage={!history.buckets.length
-                ? history.destinations.length ? "No traffic for this selection"
-                  : "No recorded traffic in this interval"
+                ? selection.kind === "interface" ? "No recorded usage for this interface"
+                  : history.destinations.length ? "No traffic for this selection"
+                  : "No recorded TCP traffic in this interval"
                 : undefined} />
           ) : (
             <div className="center-state">
               <span className="state-mark"><Icon name="pulse" /></span>
-              <h2>No Recorded TCP Traffic</h2>
+              <h2>No Recorded Traffic</h2>
             </div>
           )}
           {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}

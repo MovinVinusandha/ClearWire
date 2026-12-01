@@ -13,3 +13,4 @@
 - Made the bucket readout keyboard-focusable and kept chart focus and selection announcements independent of background refreshes.
 - Added recorder status to the desktop timeline. It follows recorder ownership and stays accurate while the network is idle.
 - Added a Linux user service for background recording with separate start, stop, and login startup controls. The desktop shows the service's recording status and can browse its committed traffic after reopening.
+- Added per-interface recorded usage to the desktop Traffic timeline, including historical interface names and time ranges that contain only interface data.

@@ -13,6 +13,7 @@ enum Target {
     All,
     App { app: Option<String> },
     Endpoint { app: Option<String>, remote: String },
+    Interface { name: String },
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -69,6 +70,8 @@ struct History {
     bounds: Option<Period>,
     period: Option<Period>,
     destinations: Vec<Destination>,
+    interfaces: Vec<String>,
+    interface_totals: Option<ByteCounts>,
     bucket_seconds: i64,
     buckets: Vec<Bucket>,
 }
@@ -125,6 +128,7 @@ fn read(
         Target::All => Selection::All,
         Target::App { app } => Selection::App(app.as_deref()),
         Target::Endpoint { app, remote } => Selection::Endpoint(app.as_deref(), remote),
+        Target::Interface { name } => Selection::Interface(name),
     };
     let snapshot = history::browse(&path, period, selection).map_err(ReadError::from_error)?;
     const MAX_UTC: i64 = 253_402_300_799; // 9999-12-31 23:59:59 UTC
@@ -141,6 +145,8 @@ fn read(
         path: label,
         bounds: snapshot.bounds.map(Period::from),
         period: snapshot.period.map(Period::from),
+        interfaces: snapshot.interfaces,
+        interface_totals: snapshot.interface_totals.map(ByteCounts::from),
         destinations: snapshot
             .destinations
             .into_iter()

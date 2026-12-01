@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -199,6 +199,7 @@ pub enum Selection<'a> {
     All,
     App(Option<&'a str>),
     Endpoint(Option<&'a str>, &'a str),
+    Interface(&'a str),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -218,6 +219,8 @@ pub struct Snapshot {
     pub bounds: Option<Range>,
     pub period: Option<Range>,
     pub destinations: Vec<Destination>,
+    pub interfaces: Vec<String>,
+    pub interface_totals: Option<Bytes>,
     pub bucket_seconds: i64,
     pub buckets: Vec<Bucket>,
 }
@@ -241,16 +244,49 @@ fn application_totals(db: &Connection, range: Range) -> rusqlite::Result<Vec<Des
     rows.collect()
 }
 
+fn interface_totals(
+    db: &Connection,
+    from: i64,
+    to: i64,
+    interface: &str,
+) -> rusqlite::Result<Option<Bytes>> {
+    db.query_row(
+        "SELECT SUM(received), SUM(sent) FROM interface_usage
+         WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?3 GROUP BY interface",
+        params![from, to, interface],
+        |row| {
+            Ok(Bytes {
+                received: row.get(0)?,
+                sent: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+}
+
 pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> Result<Snapshot> {
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     // Keep the bounds, tree and graph on the same committed version during recording.
     let view = db.transaction()?;
-    let (first, last): (Option<i64>, Option<i64>) = view.query_row(
+    let (mut first, mut last): (Option<i64>, Option<i64>) = view.query_row(
         "SELECT (SELECT MIN(sampled_at) FROM app_usage),
                 (SELECT MAX(sampled_at) FROM app_usage)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let mut statement = view.prepare(
+        "SELECT interface, MIN(sampled_at), MAX(sampled_at) FROM interface_usage
+         GROUP BY interface ORDER BY interface",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut interfaces = Vec::new();
+    while let Some(row) = rows.next()? {
+        interfaces.push(row.get(0)?);
+        let start: i64 = row.get(1)?;
+        let end: i64 = row.get(2)?;
+        first = Some(first.map_or(start, |first| first.min(start)));
+        last = Some(last.map_or(end, |last| last.max(end)));
+    }
     let bounds = first
         .zip(last)
         .map(|(first, last)| Range::new(first, last.saturating_add(1)))
@@ -261,42 +297,69 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             bounds,
             period,
             destinations: Vec::new(),
+            interfaces,
+            interface_totals: None,
             bucket_seconds: 1,
             buckets: Vec::new(),
         });
     };
     let destinations = application_totals(&view, range)?;
     let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
-    let (filter, app, remote) = match selection {
-        Selection::All => (0, None, None),
-        Selection::App(app) => (1, app, None),
-        Selection::Endpoint(app, remote) => (2, app, Some(remote)),
+    let (interface, filter, app, remote) = match selection {
+        Selection::Interface(name) => (Some(name), 0, None, None),
+        Selection::All => (None, 0, None, None),
+        Selection::App(app) => (None, 1, app, None),
+        Selection::Endpoint(app, remote) => (None, 2, app, Some(remote)),
     };
-    let mut statement = view.prepare(
-        "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
-         FROM app_usage
-         WHERE sampled_at >= ?1 AND sampled_at < ?2
-           AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR remote = ?6)
-         GROUP BY bucket ORDER BY bucket",
-    )?;
-    let buckets = statement
-        .query_map(
-            params![range.from, range.to, bucket_seconds, filter, app, remote],
-            |row| {
-                Ok(Bucket {
-                    from: row.get(0)?,
-                    bytes: Bytes {
-                        received: row.get(1)?,
-                        sent: row.get(2)?,
-                    },
-                })
-            },
-        )?
+    let mut statement;
+    let (rows, interface_totals) = if let Some(name) = interface {
+        statement = view.prepare(
+            "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
+             FROM interface_usage
+             WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?4
+             GROUP BY bucket ORDER BY bucket",
+        )?;
+        (
+            statement.query(params![range.from, range.to, bucket_seconds, name])?,
+            interface_totals(&view, range.from, range.to, name)?,
+        )
+    } else {
+        statement = view.prepare(
+            "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
+             FROM app_usage
+             WHERE sampled_at >= ?1 AND sampled_at < ?2
+               AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR remote = ?6)
+             GROUP BY bucket ORDER BY bucket",
+        )?;
+        (
+            statement.query(params![
+                range.from,
+                range.to,
+                bucket_seconds,
+                filter,
+                app,
+                remote
+            ])?,
+            None,
+        )
+    };
+    let buckets = rows
+        .mapped(|row| {
+            Ok(Bucket {
+                from: row.get(0)?,
+                bytes: Bytes {
+                    received: row.get(1)?,
+                    sent: row.get(2)?,
+                },
+            })
+        })
         .collect::<rusqlite::Result<_>>()?;
     Ok(Snapshot {
         bounds,
         period,
         destinations,
+        interfaces,
+        interface_totals,
         bucket_seconds,
         buckets,
     })
@@ -314,18 +377,14 @@ pub fn write_history(
         value.map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
     };
     if let Some(interface) = interface {
-        let mut statement = db.prepare(
-            "SELECT SUM(received), SUM(sent) FROM interface_usage
-             WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?3 GROUP BY interface",
-        )?;
-        let mut rows = statement.query(params![from, to, interface])?;
+        let totals = interface_totals(&db, from, to, interface)?;
         writeln!(out, "Interface\tReceived B\tSent B")?;
-        if let Some(row) = rows.next()? {
+        if let Some(bytes) = totals {
             writeln!(
                 out,
                 "{interface}\t{}\t{}",
-                display(row.get(0)?),
-                display(row.get(1)?)
+                display(bytes.received),
+                display(bytes.sent)
             )?;
         }
         return Ok(());
@@ -366,6 +425,80 @@ pub fn default_path() -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn browses_interface_only_history_with_cli_byte_semantics() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-monitor-interfaces-{}-{nonce}.sqlite3",
+            std::process::id()
+        ));
+        let result = (|| -> Result<()> {
+            let mut recorder = Recorder::open(&path)?;
+            for (time, name, received, sent) in [
+                (4, "old0", Some(100), Some(200)),
+                (10, "lo", Some(0), Some(30)),
+                (12, "lo", None, Some(40)),
+                (13, "lo", Some(90), Some(90)),
+            ] {
+                recorder.write(
+                    time,
+                    std::iter::empty(),
+                    [(name, Bytes { received, sent })].into_iter(),
+                )?;
+            }
+
+            let all = browse(&path, None, Selection::All)?;
+            assert_eq!(all.period, Some(Range::new(4, 14)?));
+            assert_eq!(all.interfaces, ["lo", "old0"]);
+            assert!(all.destinations.is_empty() && all.buckets.is_empty());
+
+            let period = Range::new(10, 13)?;
+            let lo = browse(&path, Some(period), Selection::Interface("lo"))?;
+            assert_eq!(lo.period, Some(period));
+            assert_eq!(lo.interfaces, all.interfaces);
+            assert_eq!(
+                lo.interface_totals,
+                Some(Bytes {
+                    received: Some(0),
+                    sent: Some(70)
+                })
+            );
+            assert_eq!(
+                lo.buckets,
+                [
+                    Bucket {
+                        from: 10,
+                        bytes: Bytes {
+                            received: Some(0),
+                            sent: Some(30)
+                        }
+                    },
+                    Bucket {
+                        from: 12,
+                        bytes: Bytes {
+                            received: None,
+                            sent: Some(40)
+                        }
+                    },
+                ]
+            );
+            let mut output = Vec::new();
+            write_history(&path, 10, 13, Some("lo"), &mut output)?;
+            assert_eq!(
+                String::from_utf8(output)?,
+                "Interface\tReceived B\tSent B\nlo\t0\t70\n"
+            );
+
+            let old = browse(&path, Some(period), Selection::Interface("old0"))?;
+            assert_eq!(old.period, lo.period);
+            assert_eq!(old.bounds, lo.bounds);
+            assert!(old.interface_totals.is_none() && old.buckets.is_empty());
+            Ok(())
+        })();
+        std::fs::remove_file(path)?;
+        result
+    }
 
     #[test]
     fn reopens_history_and_groups_a_half_open_range() -> Result<()> {

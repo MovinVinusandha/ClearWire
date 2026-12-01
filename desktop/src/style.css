@@ -117,7 +117,6 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .search input:focus-visible { outline-offset: -2px; }
 .pane-heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; padding: 7px 2px 5px; }
 .pane-heading-row h2 { font-size: .93rem; }
-.count { color: var(--muted); font-size: .84rem; }
 .tree-scroll {
   min-height: 0;
   flex: 1;
