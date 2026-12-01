@@ -33,6 +33,7 @@ enum Owner {
 pub struct Status {
     path: String,
     owner: Owner,
+    flow_events: Option<bool>,
     error: Option<String>,
 }
 
@@ -157,7 +158,12 @@ impl Recording {
                 }
             }
         };
+        let flow_events = match owner {
+            Owner::Desktop | Owner::External => history::flow_coverage(path).unwrap_or(None),
+            _ => None,
+        };
         Status {
+            flow_events,
             path: path.display().to_string(),
             owner,
             error,

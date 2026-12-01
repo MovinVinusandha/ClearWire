@@ -1,6 +1,6 @@
 # Traffic Monitor
 
-A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app browses recorded traffic by application, endpoint, or network interface.
+A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. An optional Linux eBPF collector records TCP and UDP by application and remote endpoint. The desktop app browses recorded traffic by application, endpoint, or network interface.
 
 ## Install the Ubuntu preview
 
@@ -35,7 +35,7 @@ systemctl --user enable traffic-monitor.service
 
 Both the background service and foreground `traffic-monitor record` use the same [default history database](#record-and-query-local-usage). Use one recorder for that database. See the [service command table](#record-in-the-background-on-linux) for status, stop, and login disablement.
 
-Per-application and endpoint history measures observed TCP traffic. Connections that start and finish between samples can be missed. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
+The default service records sampled TCP by application and endpoint. Connections that start and finish between samples can be missed. See [enhanced recording](#enable-enhanced-tcp-and-udp-recording) for optional TCP and UDP coverage. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
 
 ### Migrate a manually installed recorder
 
@@ -117,7 +117,7 @@ The graph, tree, and summary use the same UTC interval, including Start and excl
 
 Tab to the bucket readout before the stepper buttons to read its UTC timestamp, rates, and exact bytes. Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike.
 
-The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. For TCP traffic, **Bandwidth Total** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
+The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. For application traffic, **Bandwidth Total** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
 
 An interface's **Recorded Usage** matches `history --interface NAME` for the same interval. Each interface has its own counters. A transfer over a VPN can appear in both the tunnel and the underlying device's history.
 
@@ -245,19 +245,63 @@ cargo run --locked -- history --db "$db" --from "$from" --to "$to"
 cargo run --locked -- history --db "$db" --from "$from" --to "$to" --interface lo
 ```
 
-The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application and remote IP and port, including the IPv6 scope when present. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
+The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. UDP endpoints end in `UDP` in the CLI and desktop tree. TCP endpoints retain the address-only label used by the preview. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
 
-The application key is the Linux process name from `/proc/<pid>/comm` at the newer sample, using the lowest visible owning PID for a shared socket. Successive processes with the same name share one history group. Distinct programs with the same name, including names truncated by Linux, also share that group. Sockets with no resolvable owner are saved under `Unattributed`.
+For sampled TCP, the application key is the Linux process name from `/proc/<pid>/comm` at the newer sample, using the lowest visible owning PID for a shared socket. Successive processes with the same name share one history group. Distinct programs with the same name, including names truncated by Linux, also share that group. Sockets with no resolvable owner are saved under `Unattributed`.
 
 ### Recording coverage
 
-The recorder polls about once a second and uses the first reading of each socket cookie as a baseline. It also starts a new baseline after a recorder restart, a missed socket sample, a reconnect with a new cookie, or a missing or decreased counter in that direction. Traffic during these gaps, before the first sample, or after the last sample is absent from socket history. Short connections can escape socket polling entirely. An interrupted diagnostic dump breaks socket continuity while interface collection continues. A fatal diagnostic error stops recording and keeps previously committed samples.
+The default recorder polls about once a second and uses the first reading of each socket cookie as a baseline. It also starts a new baseline after a recorder restart, a missed socket sample, a reconnect with a new cookie, or a missing or decreased counter in that direction. Traffic during these gaps, before the first sample, or after the last sample is absent from socket history. Short connections can escape socket polling entirely. An interrupted diagnostic dump breaks socket continuity while interface collection continues. A fatal diagnostic error stops recording and keeps previously committed samples.
 
 Use `--interface NAME` to query separate interface deltas by name. Each interface starts with a baseline. A different interface index under the same name starts a new baseline as well. Interface data includes traffic that socket polling missed, UDP, packet overhead and other traffic visible to the interface. Choose one interface for a transfer that crosses a VPN and its underlying device to avoid counting the same traffic twice. Loopback increments both interface directions for the same packets. Application and interface totals use different counters and their sampling windows can differ slightly.
 
+### Enable enhanced TCP and UDP recording
+
+The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, and the BPF ring buffer. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
+
+Build from a trusted checkout. Stop the packaged user service if it owns the default database, then run the helper and recorder in the foreground from your normal account. The example uses the current user's systemd slice, including its session and user services. Choose a narrower cgroup directory to observe fewer processes. Use a CLI built from this revision. For a source build, run `cargo build --release --locked` and use `./target/release/traffic-monitor` in place of `traffic-monitor` below.
+
+```sh
+sudo apt install clang libbpf-dev pkg-config build-essential
+./scripts/build-linux-flow.sh
+systemctl --user stop traffic-monitor.service
+sudo -v
+sudo -n ./target/linux-flow/traffic-monitor-flow ./target/linux-flow/collector.bpf.o \
+    "/sys/fs/cgroup/user.slice/user-$(id -u).slice" |
+    traffic-monitor record --flow-events
+```
+
+The CLI reports **TCP and UDP flow events** when the helper is attached. The desktop shows **TCP + UDP (eBPF)** while that recorder owns the database. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
+
+#### Enhanced counter semantics
+
+- Each direction counts TCP or UDP payload bytes in socket-associated packets seen at the cgroup IP ingress and egress hooks. IP and transport headers, TCP ACKs and FINs with no payload, and other protocols contribute no bytes. TCP retransmissions and duplicate arrivals count when they pass the hooks. Receive can precede an application read, and the kernel or network may still drop a packet after a hook. QUIC is recorded as UDP.
+- IPv4 and IPv6 addresses and ports come from each packet. An unconnected UDP socket can therefore have separate rows for each peer, including its replies. Loopback has one observation for each local socket, and sent and received are relative to that socket.
+- The application is the socket creator's Linux process name. Accepted TCP sockets inherit the listening socket's name. A shared or passed socket keeps that name, even when another process uses it. Sockets created before attachment and sockets with missing owner data are recorded under **Unattributed**. Short-lived processes can exit before the next sample and retain their recorded attribution.
+- The recorder commits batches about once per second and timestamps each batch at the sample time. Enhanced TCP replaces TCP polling while the helper is active. Interface counters remain independent. Historic sampled TCP and packet-based TCP can appear together in a time range and retain their respective semantics.
+- When the kernel event ring or the recorder's per-sample endpoint limit fills, the collector logs the dropped event count to stderr and the recorded totals can be low. Bytes cannot be reconstructed from dropped events, downtime, or unflushed batches after a crash. Packets without a supported socket or transport header are outside enhanced coverage. This includes raw or forwarded traffic, fragments presented to the hook before reassembly, and IPv6 extension chains beyond the parser's six-header limit.
+
+#### Reproduce the coverage check
+
+Use Python 3 on Linux. The fixture creates two concurrent named clients and exercises an unconnected UDP socket with two IPv4 peers, a connected IPv6 UDP socket, and a short TCP exchange on the same IPv4 port as one UDP peer. It compares the exact CLI rows, checks loopback separately, and restarts the recorder without sending traffic to check for replay. Run from the repository root. On a systemd desktop, the scope isolates the eBPF fixture from unrelated processes in the login slice.
+
+```sh
+cargo build --release --locked
+./scripts/build-linux-flow.sh
+sudo -v
+systemd-run --user --scope --quiet sh -c '
+    group=$(cut -d: -f3 /proc/self/cgroup)
+    python3 scripts/flow-fixture.py --recorder "$PWD/target/release/traffic-monitor" \
+        --flow-helper "$PWD/target/linux-flow/traffic-monitor-flow" \
+        "$PWD/target/linux-flow/collector.bpf.o" "/sys/fs/cgroup$group"
+'
+```
+
+For the default collector, run `python3 scripts/flow-fixture.py --recorder "$PWD/target/release/traffic-monitor"`. For the milestone 5 baseline, add `--preview` and point `--recorder` at the earlier executable. Add `--db PATH` to retain the fixture database. For desktop comparison, use `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` with a temporary absolute `XDG_STATE_HOME` and enter the printed UTC interval in the timeline.
+
 ## Product direction
 
-1. Extend Linux application and endpoint accounting beyond TCP sockets.
+1. Extend Linux application and endpoint accounting to more deployment environments.
 2. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).

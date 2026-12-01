@@ -305,6 +305,11 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
   background: var(--muted);
 }
 .recording-dot[data-active="true"] { background: #9b374e; }
+.recording-coverage {
+  display: block;
+  font-size: 0.75rem;
+}
+
 .recording-error {
   display: block;
   font-size: .86rem;

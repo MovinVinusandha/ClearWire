@@ -55,7 +55,7 @@ export function appName(app: string | null) {
 
 export function targetName(target: Target) {
   switch (target.kind) {
-    case "all": return "All observed TCP traffic";
+    case "all": return "All observed application traffic";
     case "app": return appName(target.app);
     case "endpoint": return target.remote;
     case "interface": return `Interface · ${target.name}`;

@@ -10,7 +10,7 @@ use traffic_monitor::interfaces::snapshot;
 use traffic_monitor::{history, linux_apps};
 
 const USAGE: &str = "usage: traffic-monitor [--apps]
-       traffic-monitor record [--db PATH]
+       traffic-monitor record [--flow-events] [--db PATH]
        traffic-monitor history --from UNIX_SECONDS --to UNIX_SECONDS [--interface NAME] [--db PATH]";
 
 fn main() -> std::process::ExitCode {
@@ -59,7 +59,12 @@ fn history_command(
     let mut from = None;
     let mut to = None;
     let mut interface = None;
+    let mut flow_events = false;
     while let Some(flag) = args.next() {
+        if flag == "--flow-events" && record && !flow_events {
+            flow_events = true;
+            continue;
+        }
         let value = args
             .next()
             .filter(|arg| !arg.is_empty())
@@ -86,7 +91,7 @@ fn history_command(
     };
     let path = std::path::absolute(path)?;
     if record {
-        return record_usage(&path, use_default);
+        return record_usage(&path, use_default, flow_events);
     }
     match (from, to) {
         (Some(from), Some(to)) if from >= 0 && from < to => {
@@ -97,7 +102,11 @@ fn history_command(
 }
 
 #[cfg(target_os = "linux")]
-fn record_usage(path: &std::path::Path, use_default: bool) -> history::Result<()> {
+fn record_usage(
+    path: &std::path::Path,
+    use_default: bool,
+    flow_events: bool,
+) -> history::Result<()> {
     static STOP: AtomicBool = AtomicBool::new(false);
 
     extern "C" fn request_stop(_: libc::c_int) {
@@ -123,12 +132,17 @@ fn record_usage(path: &std::path::Path, use_default: bool) -> history::Result<()
     }
     let recorder = history::Recorder::open(path)?;
     eprintln!("Recording usage to {}", path.display());
-    linux_apps::record(recorder, |delay| {
+    let wait = |delay| {
         if !STOP.load(Ordering::Relaxed) {
             thread::sleep(delay);
         }
         !STOP.load(Ordering::Relaxed)
-    })?;
+    };
+    if flow_events {
+        linux_apps::record_with_flow_pipe(recorder, wait)?;
+    } else {
+        linux_apps::record(recorder, wait)?;
+    }
     eprintln!("Recording stopped");
     Ok(())
 }

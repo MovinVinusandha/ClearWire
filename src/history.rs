@@ -49,9 +49,16 @@ impl Bytes {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Transport {
+    Tcp = 6,
+    Udp = 17,
+}
+
 pub struct AppDelta<'a> {
     pub app: Option<&'a str>,
     pub remote: SocketAddr,
+    pub transport: Transport,
     pub bytes: Bytes,
 }
 
@@ -119,8 +126,16 @@ impl Recorder {
                  app TEXT,
                  remote TEXT NOT NULL,
                  received INTEGER,
-                 sent INTEGER
+                 sent INTEGER,
+                 transport INTEGER NOT NULL DEFAULT 6
              );
+             CREATE TABLE IF NOT EXISTS recorder_coverage (
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                 flow_events INTEGER NOT NULL,
+                 pid INTEGER NOT NULL,
+                 started TEXT NOT NULL
+             );
+             DELETE FROM recorder_coverage;
              CREATE INDEX IF NOT EXISTS app_usage_time ON app_usage (sampled_at);
              CREATE TABLE IF NOT EXISTS interface_usage (
                  sampled_at INTEGER NOT NULL,
@@ -131,9 +146,23 @@ impl Recorder {
              CREATE INDEX IF NOT EXISTS interface_usage_name_time
                  ON interface_usage (interface, sampled_at);",
         )?;
+        if endpoint_expression(&schema)? == "remote" {
+            schema.execute(
+                "ALTER TABLE app_usage ADD COLUMN transport INTEGER NOT NULL DEFAULT 6",
+                [],
+            )?;
+        }
         schema.execute(retention::CREATE_POLICY, [])?;
         schema.commit()?;
         Ok(Self { db, _lock: lock })
+    }
+
+    pub fn set_coverage(&self, flow_events: bool) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO recorder_coverage VALUES (1, ?1, ?2, ?3)",
+            params![flow_events, std::process::id(), process_start("self")?],
+        )?;
+        Ok(())
     }
 
     pub fn prune(&mut self, timestamp: i64) -> Result<()> {
@@ -153,8 +182,8 @@ impl Recorder {
         let transaction = self.db.transaction()?;
         {
             let mut insert_app = transaction.prepare_cached(
-                "INSERT INTO app_usage (sampled_at, app, remote, received, sent)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO app_usage (sampled_at, app, remote, received, sent, transport)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for app in apps {
                 let (received, sent) = app.bytes.sql_values()?;
@@ -163,7 +192,8 @@ impl Recorder {
                     app.app,
                     app.remote.to_string(),
                     received,
-                    sent
+                    sent,
+                    app.transport as u8
                 ])?;
             }
             let mut insert_interface = transaction.prepare_cached(
@@ -247,12 +277,69 @@ pub struct Snapshot {
     pub buckets: Vec<Bucket>,
 }
 
-const APPLICATION_TOTALS: &str = "SELECT app, remote, SUM(received), SUM(sent) FROM app_usage
-     WHERE sampled_at >= ?1 AND sampled_at < ?2
-     GROUP BY app, remote ORDER BY app, remote";
+/// The caller uses the writer lock to decide whether coverage is currently active.
+pub fn flow_coverage(path: &Path) -> Result<Option<bool>> {
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let view = db.transaction()?;
+    if !view.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'recorder_coverage')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(Some(false)); // Preview recorder.
+    }
+    let state = view
+        .query_row(
+            "SELECT flow_events, pid, started FROM recorder_coverage",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, bool>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    Ok(state.map(|(flow_events, pid, started)| {
+        flow_events && process_start(&pid.to_string()).is_ok_and(|value| value == started)
+    }))
+}
 
-fn application_totals(db: &Connection, range: Range) -> rusqlite::Result<Vec<Destination>> {
-    let mut statement = db.prepare(APPLICATION_TOTALS)?;
+fn process_start(pid: &str) -> io::Result<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    // The command field is parenthesized and may itself contain spaces or ')'.
+    stat.rsplit_once(')')
+        .and_then(|(_, fields)| fields.split_whitespace().nth(19))
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing process start time"))
+}
+
+// TCP keeps the endpoint key used by preview clients. A socket address never
+// contains whitespace, so a UDP suffix makes a disjoint selection key.
+fn endpoint_expression(db: &Connection) -> rusqlite::Result<&'static str> {
+    let has_transport = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('app_usage') WHERE name = 'transport')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    Ok(if has_transport {
+        "CASE WHEN transport = 17 THEN remote || ' UDP' ELSE remote END"
+    } else {
+        "remote"
+    })
+}
+
+fn application_totals(
+    db: &Connection,
+    range: Range,
+    endpoint: &str,
+) -> rusqlite::Result<Vec<Destination>> {
+    let mut statement = db.prepare(&format!(
+        "SELECT app, {endpoint} AS destination, SUM(received), SUM(sent) FROM app_usage
+         WHERE sampled_at >= ?1 AND sampled_at < ?2
+         GROUP BY app, destination ORDER BY app, destination"
+    ))?;
     let rows = statement.query_map(params![range.from, range.to], |row| {
         Ok(Destination {
             app: row.get(0)?,
@@ -300,9 +387,11 @@ fn full_app_history(
     range: Range,
     bucket_seconds: i64,
     selection: Selection<'_>,
+    endpoint: &str,
 ) -> Result<(Vec<Destination>, Vec<Bucket>)> {
-    let mut statement =
-        db.prepare("SELECT sampled_at, app, remote, received, sent FROM app_usage")?;
+    let mut statement = db.prepare(&format!(
+        "SELECT sampled_at, app, {endpoint}, received, sent FROM app_usage"
+    ))?;
     let mut rows = statement.query([])?;
     let mut groups = HashMap::<(Option<String>, String), Sums>::new();
     let mut buckets = [None::<Sums>; 120];
@@ -411,8 +500,10 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         });
     };
     let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
+    let endpoint = endpoint_expression(&view)?;
     let destinations = if period.is_none() {
-        let (destinations, buckets) = full_app_history(&view, range, bucket_seconds, selection)?;
+        let (destinations, buckets) =
+            full_app_history(&view, range, bucket_seconds, selection, endpoint)?;
         if !matches!(selection, Selection::Interface(_)) {
             return Ok(Snapshot {
                 bounds,
@@ -426,7 +517,7 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         }
         destinations
     } else {
-        application_totals(&view, range)?
+        application_totals(&view, range, endpoint)?
     };
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
@@ -447,13 +538,13 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             interface_totals(&view, range.from, range.to, name)?,
         )
     } else {
-        statement = view.prepare(
+        statement = view.prepare(&format!(
             "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
              FROM app_usage
              WHERE sampled_at >= ?1 AND sampled_at < ?2
-               AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR remote = ?6)
-             GROUP BY bucket ORDER BY bucket",
-        )?;
+               AND (?4 = 0 OR app IS ?5) AND (?4 < 2 OR ({endpoint}) = ?6)
+             GROUP BY bucket ORDER BY bucket"
+        ))?;
         (
             statement.query(params![
                 range.from,
@@ -495,12 +586,13 @@ pub fn write_history(
     interface: Option<&str>,
     mut out: impl Write,
 ) -> Result<()> {
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let view = db.transaction()?;
     let display = |value: Option<u64>| {
         value.map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
     };
     if let Some(interface) = interface {
-        let totals = interface_totals(&db, from, to, interface)?;
+        let totals = interface_totals(&view, from, to, interface)?;
         writeln!(out, "Interface\tReceived B\tSent B")?;
         if let Some(bytes) = totals {
             writeln!(
@@ -512,7 +604,8 @@ pub fn write_history(
         }
         return Ok(());
     }
-    let destinations = application_totals(&db, Range::new(from, to)?)?;
+    let destinations =
+        application_totals(&view, Range::new(from, to)?, endpoint_expression(&view)?)?;
     writeln!(out, "Application\tRemote destination\tReceived B\tSent B")?;
     for row in destinations {
         let name = match row.app.as_deref() {
@@ -624,6 +717,78 @@ mod tests {
     }
 
     #[test]
+    fn reads_preview_history_and_keeps_tcp_and_udp_endpoints_separate() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-monitor-{}-{nonce}.sqlite3",
+            std::process::id()
+        ));
+        let result = (|| -> Result<()> {
+            let remote = "127.0.0.1:18080";
+            let app = Some("fixture");
+            let db = Connection::open(&path)?;
+            db.execute_batch(
+                "CREATE TABLE app_usage (sampled_at INTEGER, app TEXT, remote TEXT,
+                                         received INTEGER, sent INTEGER);
+                 CREATE TABLE interface_usage (sampled_at INTEGER, interface TEXT,
+                                               received INTEGER, sent INTEGER);",
+            )?;
+            db.execute(
+                "INSERT INTO app_usage VALUES (10, ?1, ?2, 12, 34)",
+                params![app, remote],
+            )?;
+            drop(db);
+            assert_eq!(flow_coverage(&path)?, Some(false));
+
+            let period = Range::new(10, 12)?;
+            let tcp = Selection::Endpoint(app, remote);
+            let udp_label = format!("{remote} UDP");
+            let udp = Selection::Endpoint(app, &udp_label);
+            let preview = browse(&path, Some(period), tcp)?;
+            assert_eq!(preview.destinations.len(), 1);
+            assert_eq!(preview.buckets[0].bytes.received, Some(12));
+            assert!(browse(&path, Some(period), udp)?.buckets.is_empty());
+
+            let mut recorder = Recorder::open(&path)?;
+            recorder.set_coverage(true)?;
+            assert_eq!(flow_coverage(&path)?, Some(true));
+            recorder.write(
+                11,
+                [AppDelta {
+                    app,
+                    remote: remote.parse()?,
+                    transport: Transport::Udp,
+                    bytes: Bytes {
+                        received: Some(56),
+                        sent: Some(0),
+                    },
+                }]
+                .into_iter(),
+                std::iter::empty(),
+            )?;
+            drop(recorder);
+            for range in [None, Some(period)] {
+                let snapshot = browse(&path, range, tcp)?;
+                assert_eq!(snapshot.destinations.len(), 2);
+                assert_eq!(snapshot.buckets, preview.buckets);
+                let snapshot = browse(&path, range, udp)?;
+                assert_eq!(snapshot.buckets.len(), 1);
+                assert_eq!(snapshot.buckets[0].bytes.received, Some(56));
+                assert_eq!(snapshot.buckets[0].bytes.sent, Some(0));
+            }
+
+            let mut output = Vec::new();
+            write_history(&path, 10, 12, None, &mut output)?;
+            let rows = String::from_utf8(output)?;
+            assert!(rows.contains("fixture\t127.0.0.1:18080\t12\t34\n"));
+            assert!(rows.contains("fixture\t127.0.0.1:18080 UDP\t56\t0\n"));
+            Ok(())
+        })();
+        std::fs::remove_file(path)?;
+        result
+    }
+
+    #[test]
     fn reopens_history_and_groups_a_half_open_range() -> Result<()> {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = env::temp_dir().join(format!(
@@ -636,6 +801,7 @@ mod tests {
             let row = |app, remote: &str, received, sent| AppDelta {
                 app,
                 remote: remote.parse().unwrap(),
+                transport: Transport::Tcp,
                 bytes: Bytes { received, sent },
             };
             let remote = "127.0.0.1:18080";

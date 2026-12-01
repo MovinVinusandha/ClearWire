@@ -10,7 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::history::{AppDelta, Bytes, Recorder, Result};
+use crate::{
+    history::{AppDelta, Bytes, Recorder, Result, Transport},
+    linux_flows::{Batch, FlowEvents, CHECK_INTERVAL},
+};
 
 // Linux UAPI: linux/{netlink,sock_diag,inet_diag,tcp}.h and net/tcp_states.h.
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
@@ -361,6 +364,7 @@ fn app_deltas<'a>(
         Some(AppDelta {
             app,
             remote: socket.remote,
+            transport: Transport::Tcp,
             bytes,
         })
     })
@@ -395,19 +399,62 @@ fn interface_deltas<'a>(
 }
 
 /// Sample until the caller declines to wait for the next sample.
-pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) -> Result<()> {
+pub fn record(recorder: Recorder, wait: impl FnMut(Duration) -> bool) -> Result<()> {
+    record_samples(recorder, None, wait)
+}
+
+pub fn record_with_flow_pipe(recorder: Recorder, wait: impl FnMut(Duration) -> bool) -> Result<()> {
+    let events = match FlowEvents::from_stdin() {
+        Ok(events) => Some(events),
+        Err(error) => {
+            eprintln!("Flow collector unavailable, using TCP polling: {error}");
+            None
+        }
+    };
+    record_samples(recorder, events, wait)
+}
+
+fn drain_flows(
+    events: &mut Option<FlowEvents>,
+    batch: &mut Batch,
+    recorder: &Recorder,
+) -> Result<()> {
+    if let Some(source) = events {
+        if let Err(error) = source.drain(batch) {
+            *events = None;
+            recorder.set_coverage(false)?;
+            eprintln!("Flow collector stopped, using TCP polling: {error}");
+        }
+    }
+    Ok(())
+}
+
+fn record_samples(
+    mut recorder: Recorder,
+    mut events: Option<FlowEvents>,
+    mut wait: impl FnMut(Duration) -> bool,
+) -> Result<()> {
+    recorder.set_coverage(events.is_some())?;
+    let mut batch = Batch::default();
+    let mut stopping = false;
+    let mut first_sample = true;
     let mut previous_sockets = BTreeMap::new();
     let mut previous_interfaces = BTreeMap::new();
     let mut retry_expiry_at = Instant::now();
     loop {
         let started = Instant::now();
-        let sockets = match snapshot() {
-            Ok(sockets) => sockets,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                eprintln!("Skipping interrupted TCP socket sample: {error}");
-                BTreeMap::new()
+        drain_flows(&mut events, &mut batch, &recorder)?;
+        let sockets = if events.is_some() || stopping {
+            BTreeMap::new()
+        } else {
+            match snapshot() {
+                Ok(sockets) => sockets,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                    eprintln!("Skipping interrupted TCP socket sample: {error}");
+                    BTreeMap::new()
+                }
+                Err(error) => return Err(error.into()),
             }
-            Err(error) => return Err(error.into()),
         };
         let interfaces = interface_snapshot()?;
         let timestamp = std::time::SystemTime::now()
@@ -417,9 +464,22 @@ pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) ->
         let owners = sample_owners(&sockets);
         recorder.write(
             timestamp,
-            app_deltas(&previous_sockets, &sockets, &owners),
+            app_deltas(&previous_sockets, &sockets, &owners).chain(batch.deltas()),
             interface_deltas(&previous_interfaces, &interfaces),
         )?;
+        batch = Batch::default();
+        if stopping {
+            return Ok(());
+        }
+        if first_sample {
+            let coverage = if events.is_some() {
+                "TCP and UDP flow events"
+            } else {
+                "TCP polling"
+            };
+            eprintln!("Recording coverage: {coverage}");
+            first_sample = false;
+        }
         if started >= retry_expiry_at {
             if let Err(error) = recorder.prune(timestamp) {
                 eprintln!("Could not expire history. Will retry: {error}");
@@ -428,8 +488,24 @@ pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) ->
         }
         previous_sockets = sockets;
         previous_interfaces = interfaces;
-        if !wait(Duration::from_secs(1).saturating_sub(started.elapsed())) {
-            return Ok(());
+        loop {
+            let remaining = Duration::from_secs(1).saturating_sub(started.elapsed());
+            let delay = if events.is_some() {
+                remaining.min(CHECK_INTERVAL)
+            } else {
+                remaining
+            };
+            if !wait(delay) {
+                if events.is_none() && batch.is_empty() {
+                    return Ok(());
+                }
+                stopping = true;
+                break;
+            }
+            drain_flows(&mut events, &mut batch, &recorder)?;
+            if started.elapsed() >= Duration::from_secs(1) {
+                break;
+            }
         }
     }
 }

@@ -428,7 +428,7 @@ function App() {
               emptyMessage={!history.buckets.length
                 ? selection.kind === "interface" ? "No recorded usage for this interface"
                   : history.destinations.length ? "No traffic for this selection"
-                  : "No recorded TCP traffic in this interval"
+                  : "No recorded application traffic in this interval"
                 : undefined} />
           ) : (
             <div className="center-state">

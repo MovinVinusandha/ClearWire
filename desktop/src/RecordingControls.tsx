@@ -5,6 +5,7 @@ type Action = "status" | "stop";
 type Status = {
   owner: "idle" | "desktop" | "external" | "unknown";
   error: string | null;
+  flow_events: boolean | null;
 };
 
 const labels = {
@@ -80,6 +81,9 @@ export function RecordingControls() {
   const label = stopping ? "Stopping recording…" : owner ? labels[owner] : "Checking recorder…";
   const message = checkError || status?.error;
   const active = owner === "desktop" || owner === "external";
+  const coverage = status?.flow_events === true ? "App coverage · TCP + UDP (eBPF)"
+    : status?.flow_events === false ? "App coverage · sampled TCP"
+    : "App coverage unavailable";
 
   return (
     <div className="recording-controls">
@@ -93,6 +97,7 @@ export function RecordingControls() {
         <div ref={statusRegion} className="recording-status" role="status" aria-atomic="true" tabIndex={-1}>
           <span className="recording-dot" data-active={active} aria-hidden="true" />
           <span>{label}
+            {active && <small className="recording-coverage">{coverage}</small>}
             {message && <small className="recording-error">{message}</small>}
           </span>
         </div>
