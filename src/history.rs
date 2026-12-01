@@ -48,6 +48,17 @@ pub struct Recorder {
     _lock: File,
 }
 
+#[derive(Debug)]
+pub struct RecorderBusy;
+
+impl std::fmt::Display for RecorderBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the recorder database is busy")
+    }
+}
+
+impl std::error::Error for RecorderBusy {}
+
 impl Recorder {
     pub fn is_locked(path: &Path) -> io::Result<bool> {
         let file = match File::open(path) {
@@ -84,13 +95,7 @@ impl Recorder {
                 {
                     thread::sleep(Duration::from_millis(1));
                 }
-                Err(TryLockError::WouldBlock) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        "the recorder database is busy",
-                    )
-                    .into());
-                }
+                Err(TryLockError::WouldBlock) => return Err(RecorderBusy.into()),
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
@@ -371,7 +376,7 @@ mod tests {
         ));
         let result = (|| -> Result<()> {
             let mut recorder = Recorder::open(&path)?;
-            assert!(Recorder::open(&path).is_err());
+            assert!(matches!(Recorder::open(&path), Err(error) if error.is::<RecorderBusy>()));
             let row = |app, remote: &str, received, sent| AppDelta {
                 app,
                 remote: remote.parse().unwrap(),

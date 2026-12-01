@@ -1,5 +1,4 @@
 use std::{
-    io,
     path::Path,
     sync::{mpsc, Mutex},
     thread::{self, JoinHandle},
@@ -123,11 +122,7 @@ impl Recording {
                 Ok(worker) => self.worker = Some(worker),
                 Err(error) => self.error = Some(format!("Could not start recording: {error}")),
             },
-            Err(error)
-                if error
-                    .downcast_ref::<io::Error>()
-                    .is_some_and(|error| error.kind() == io::ErrorKind::WouldBlock) =>
-            {
+            Err(error) if error.is::<history::RecorderBusy>() => {
                 if matches!(Recorder::is_locked(path), Ok(false)) {
                     self.error = Some("Recorder database was busy. Try starting again.".into());
                 }

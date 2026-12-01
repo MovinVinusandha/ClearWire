@@ -3,6 +3,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use traffic_monitor::interfaces::snapshot;
 #[cfg(target_os = "linux")]
 use traffic_monitor::{history, linux_apps};
@@ -14,6 +16,11 @@ const USAGE: &str = "usage: traffic-monitor [--apps]
 fn main() -> std::process::ExitCode {
     if let Err(error) = run() {
         eprintln!("traffic-monitor: {error}");
+        #[cfg(target_os = "linux")]
+        if error.is::<history::RecorderBusy>() {
+            // EX_TEMPFAIL tells the user service to leave the current owner alone.
+            return std::process::ExitCode::from(75);
+        }
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
@@ -44,7 +51,7 @@ fn history_command(
     record: bool,
     mut args: impl Iterator<Item = std::ffi::OsString>,
 ) -> history::Result<()> {
-    use history::{default_path, write_history, Recorder};
+    use history::{default_path, write_history};
     use std::path::PathBuf;
 
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, USAGE);
@@ -79,15 +86,7 @@ fn history_command(
     };
     let path = std::path::absolute(path)?;
     if record {
-        if use_default {
-            history::create_default_directory(&path)?;
-        }
-        let recorder = Recorder::open(&path)?;
-        eprintln!("Recording usage to {}", path.display());
-        return linux_apps::record(recorder, |delay| {
-            thread::sleep(delay);
-            true
-        });
+        return record_usage(&path, use_default);
     }
     match (from, to) {
         (Some(from), Some(to)) if from >= 0 && from < to => {
@@ -95,6 +94,43 @@ fn history_command(
         }
         _ => Err(invalid().into()),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn record_usage(path: &std::path::Path, use_default: bool) -> history::Result<()> {
+    static STOP: AtomicBool = AtomicBool::new(false);
+
+    extern "C" fn request_stop(_: libc::c_int) {
+        STOP.store(true, Ordering::Relaxed);
+    }
+
+    // The handler only sets a lock-free flag. The recorder drops its database
+    // and writer lock on the main thread after the current sample completes.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = request_stop as *const () as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        for signal in [libc::SIGINT, libc::SIGTERM] {
+            if libc::sigaction(signal, &action, std::ptr::null_mut()) == -1 {
+                return Err(io::Error::last_os_error().into());
+            }
+        }
+    }
+
+    if use_default {
+        history::create_default_directory(path)?;
+    }
+    let recorder = history::Recorder::open(path)?;
+    eprintln!("Recording usage to {}", path.display());
+    linux_apps::record(recorder, |delay| {
+        if !STOP.load(Ordering::Relaxed) {
+            thread::sleep(delay);
+        }
+        !STOP.load(Ordering::Relaxed)
+    })?;
+    eprintln!("Recording stopped");
+    Ok(())
 }
 
 fn interfaces() -> io::Result<()> {

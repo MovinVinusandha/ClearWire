@@ -20,7 +20,7 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 ./desktop/src-tauri/target/release/traffic-monitor-desktop
 ```
 
-The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Run `cargo run --locked -- record` to start recording. The desktop shows **Recording** even while the network is idle. Press Ctrl+C in the terminal that started the recorder to stop it. You can keep browsing committed history after the recorder stops.
+The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
 
 The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded TCP timestamp.
 
@@ -78,6 +78,47 @@ Look for the `curl` row with remote endpoint `127.0.0.1:18080`. Its received byt
 The Linux build uses the system SQLite library. Install its development package and `pkg-config` before building. Recording is opt-in. Run `cargo run --locked -- record` and press Ctrl+C to stop. Both live modes continue to work without opening a history database.
 
 The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. The database grows as long as recording continues.
+
+### Record in the background on Linux
+
+Use the systemd user manager in your login session. From the repository root, install the built CLI and service for your account. Installation leaves recording and login startup as they were.
+
+```sh
+cargo build --release --locked
+install -Dm755 target/release/traffic-monitor "$HOME/.local/bin/traffic-monitor-recorder"
+install -Dm644 systemd/traffic-monitor.service "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/traffic-monitor.service"
+systemctl --user daemon-reload
+```
+
+Run these commands from any directory. Start and stop control the running service. Enable and disable control startup when the user manager next starts, normally at the first login. The service survives terminal and desktop closure while the user manager is running. A system configured with user lingering may keep that manager running after logout or start it at boot.
+
+| Action | Command |
+| --- | --- |
+| Start now | `systemctl --user start traffic-monitor.service` |
+| Inspect status | `systemctl --user status traffic-monitor.service` |
+| Read logs | `journalctl --user -u traffic-monitor.service -n 50` |
+| Stop now | `systemctl --user stop traffic-monitor.service` |
+| Enable login startup | `systemctl --user enable traffic-monitor.service` |
+| Disable login startup | `systemctl --user disable traffic-monitor.service` |
+| Check login startup | `systemctl --user is-enabled traffic-monitor.service` |
+
+The service uses the same default database and collector permissions as foreground `record`. If you customize `XDG_STATE_HOME`, give the desktop, service, and any CLI commands that use the default database the same absolute value. To set it for the service, run `systemctl --user edit traffic-monitor.service` and add `[Service]` followed by `Environment="XDG_STATE_HOME=/absolute/path/to/state"` on the next line. The change takes effect the next time the service starts.
+
+After starting, check status to confirm the recorder is running. If a recorder already owns the database, status and the journal show exit status 75 and the journal reports that the database is busy. Stop the existing recorder before starting the service again. For other failures, systemd waits five seconds before retrying and allows up to three starts within 60 seconds. If the start limit is reached, fix the logged error, run `systemctl --user reset-failed traffic-monitor.service`, then start it again. Foreground `record` also works without a systemd user manager.
+
+To uninstall the service and its dedicated executable while keeping the database and recorded history:
+
+```sh
+systemctl --user stop traffic-monitor.service
+systemctl --user disable traffic-monitor.service
+# Remove any local service overrides created with systemctl edit.
+systemctl --user revert traffic-monitor.service
+rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/traffic-monitor.service" \
+    "$HOME/.local/bin/traffic-monitor-recorder"
+systemctl --user daemon-reload
+```
+
+### Query a temporary recording
 
 For a temporary test, run the following and start the loopback download above in a second terminal while the recorder is running. After the download, press Ctrl+C in the recorder terminal and run the history queries there.
 

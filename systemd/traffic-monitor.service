@@ -1,0 +1,16 @@
+[Unit]
+Description=Traffic Monitor background recorder
+StartLimitIntervalSec=60s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart="%h/.local/bin/traffic-monitor-recorder" record
+Restart=on-failure
+RestartSec=5s
+# The database already has a writer (EX_TEMPFAIL).
+RestartPreventExitStatus=75
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=default.target
