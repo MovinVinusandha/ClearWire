@@ -94,7 +94,7 @@ export function volume(bytes: ByteCounts) {
   return BigInt(bytes.received ?? 0) + BigInt(bytes.sent ?? 0);
 }
 
-const whole = new Intl.NumberFormat(undefined, { useGrouping: true });
+export const whole = new Intl.NumberFormat(undefined, { useGrouping: true });
 export const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const rateDecimal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4, useGrouping: true });
 const smallRate = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 3 });

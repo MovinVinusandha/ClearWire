@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { HistoryStorage } from "./HistoryStorage";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
@@ -391,7 +392,10 @@ function App() {
               <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
               {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
             </p>
-            <RecordingControls />
+            <div className="history-controls">
+              <RecordingControls />
+              <HistoryStorage />
+            </div>
           </header>
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {selectionAnnouncement}

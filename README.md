@@ -81,7 +81,28 @@ Look for the `curl` row with remote endpoint `127.0.0.1:18080`. Its received byt
 
 The Linux build uses the system SQLite library. Install its development package and `pkg-config` before building. Recording is opt-in. Run `cargo run --locked -- record` and press Ctrl+C to stop. Both live modes continue to work without opening a history database.
 
-The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. The database grows as long as recording continues.
+The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. By default, the database keeps all history and can grow as recording continues.
+
+### History storage and retention
+
+Open **History Storage** next to the recorder status in Traffic. It shows the current policy and the combined size of the database and any SQLite write-ahead log, shared-memory or rollback journal files. The dialog shows the exact byte count.
+
+New and existing recordings default to **Keep all history**. Once the database exists, choose **7, 30, 90, or 365 days**. Before saving a shorter policy, review the UTC cutoff and the number of application and interface samples currently eligible for permanent removal, then confirm. The policy is saved in the database the desktop is following. It applies to any recorder using that same file, including foreground CLI recording and the systemd user service when the desktop is closed. Other databases have their own policy.
+
+The recorder computes one rolling cutoff for each cleanup batch as the current UTC Unix time minus the chosen number of 24-hour days. It removes rows strictly before that cutoff and keeps rows exactly at it. Large expiries drain between samples in batches of up to 2,048 application and 2,048 interface rows. Cleanup resumes if the recorder stops, and changing back to **Keep all history** stops future expiry. Already expired samples are permanently removed.
+
+Opening history for browsing is read-only. If a fixed interval or endpoint expires, the desktop keeps the current selection and shows empty traffic and unavailable totals where no samples remain. **All History** follows the bounds of the remaining recording. SQLite can reuse freed pages for new samples while the database file stays the same size. The recorder does not run a full `VACUUM`.
+
+### Check long-history performance
+
+With Python 3.9 or later, `tauri-driver` and the matching `WebKitWebDriver` installed, build the release desktop and run the benchmark from the repository root in a Linux graphical session. You can also run it under Xvfb.
+
+```sh
+npm --prefix desktop run tauri build -- --no-bundle -- --locked
+python3 scripts/history-performance.py desktop/src-tauri/target/release/traffic-monitor-desktop
+```
+
+The script creates a synthetic 30-day recording under a temporary state directory. It reports row counts, file size, query plans, first and repeated desktop timings, and a second set of timings while a synthetic writer commits. Pass a saved release executable from commit `a2b3176` to run the same checks against the milestone 3 baseline. See the [development session results](docs/SESSIONS.md#2026-12-01--long-history-performance-and-retention).
 
 ### Record in the background on Linux
 

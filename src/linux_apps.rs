@@ -398,6 +398,7 @@ fn interface_deltas<'a>(
 pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) -> Result<()> {
     let mut previous_sockets = BTreeMap::new();
     let mut previous_interfaces = BTreeMap::new();
+    let mut retry_expiry_at = Instant::now();
     loop {
         let started = Instant::now();
         let sockets = match snapshot() {
@@ -419,6 +420,12 @@ pub fn record(mut recorder: Recorder, mut wait: impl FnMut(Duration) -> bool) ->
             app_deltas(&previous_sockets, &sockets, &owners),
             interface_deltas(&previous_interfaces, &interfaces),
         )?;
+        if started >= retry_expiry_at {
+            if let Err(error) = recorder.prune(timestamp) {
+                eprintln!("Could not expire history. Will retry: {error}");
+                retry_expiry_at = started + Duration::from_secs(5);
+            }
+        }
         previous_sockets = sockets;
         previous_interfaces = interfaces;
         if !wait(Duration::from_secs(1).saturating_sub(started.elapsed())) {

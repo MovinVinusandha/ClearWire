@@ -3,6 +3,7 @@ use std::{fs, io, path::PathBuf, sync::Mutex};
 use tauri::Manager;
 
 mod recording;
+mod storage;
 
 use serde::{Deserialize, Serialize};
 use traffic_monitor::history::{self, Range, Selection};
@@ -172,7 +173,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(recording::Recording::default()))
-        .invoke_handler(tauri::generate_handler![read_history, recording::recording])
+        .invoke_handler(tauri::generate_handler![
+            read_history,
+            recording::recording,
+            storage::history_storage,
+            storage::preview_history_retention,
+            storage::save_history_retention
+        ])
         .build(tauri::generate_context!())
         .expect("could not build Traffic Monitor")
         .run(|app, event| {

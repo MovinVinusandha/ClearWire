@@ -566,3 +566,44 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
   .chart-heading { padding-block: 7px 6px; }
   .chart-scale { padding-block: 5px; }
 }
+
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 8px;
+}
+.history-controls .recording-controls { margin-top: 0; }
+.history-storage-trigger {
+  border-color: var(--line);
+  background: #ffffffa8;
+  font-weight: 650;
+  flex-wrap: wrap;
+}
+.history-storage-trigger .muted { font-weight: 400; }
+.history-storage-dialog {
+  width: min(390px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: inherit;
+}
+.history-storage-dialog::backdrop { background: #292a2a45; }
+.history-storage-dialog p { margin-top: 7px; }
+.history-retention, .history-expiry { display: grid; gap: 4px; margin-top: 12px; }
+.history-retention select {
+  width: 100%;
+  padding: 4px 7px;
+  font: inherit;
+  color: inherit;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.history-storage-actions { display: flex; justify-content: end; gap: 6px; margin-top: 12px; }
+.history-storage-actions button { border-color: var(--line); }
+.history-storage-actions [type="submit"] { background: var(--sidebar); font-weight: 650; }
+.history-storage-error { color: #8a3045; }

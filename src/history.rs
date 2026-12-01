@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     env,
     fs::{DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Write},
@@ -10,6 +11,17 @@ use std::{
 };
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+
+mod retention;
+pub use retention::{preview_retention, set_retention, storage, Expiry, Storage};
+
+// The (interface, sampled_at) index can seek directly to each different name.
+const INTERFACE_NAMES: &str = "WITH RECURSIVE names(name) AS (
+    SELECT MIN(interface) FROM interface_usage
+    UNION ALL
+    SELECT (SELECT MIN(interface) FROM interface_usage WHERE interface > names.name)
+    FROM names WHERE name IS NOT NULL
+)";
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -99,10 +111,10 @@ impl Recorder {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.execute_batch(
-            "BEGIN;
-             CREATE TABLE IF NOT EXISTS app_usage (
+        let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let schema = db.transaction()?;
+        schema.execute_batch(
+            "CREATE TABLE IF NOT EXISTS app_usage (
                  sampled_at INTEGER NOT NULL,
                  app TEXT,
                  remote TEXT NOT NULL,
@@ -117,10 +129,19 @@ impl Recorder {
                  sent INTEGER
              );
              CREATE INDEX IF NOT EXISTS interface_usage_name_time
-                 ON interface_usage (interface, sampled_at);
-             COMMIT;",
+                 ON interface_usage (interface, sampled_at);",
         )?;
+        schema.execute(retention::CREATE_POLICY, [])?;
+        schema.commit()?;
         Ok(Self { db, _lock: lock })
+    }
+
+    pub fn prune(&mut self, timestamp: i64) -> Result<()> {
+        // A busy reader can defer expiry without delaying the next capture.
+        self.db.busy_timeout(Duration::from_millis(25))?;
+        let result = retention::prune(&mut self.db, timestamp);
+        self.db.busy_timeout(Duration::from_secs(5))?;
+        result
     }
 
     pub fn write<'a>(
@@ -195,6 +216,7 @@ impl Range {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum Selection<'a> {
     All,
     App(Option<&'a str>),
@@ -244,6 +266,89 @@ fn application_totals(db: &Connection, range: Range) -> rusqlite::Result<Vec<Des
     rows.collect()
 }
 
+// Keep SQLite's NULL and signed SUM behavior while aggregating a full table
+// scan without sorting one temporary record per sample.
+#[derive(Clone, Copy, Default)]
+struct Sums([Option<i64>; 2]);
+
+impl Sums {
+    fn add(&mut self, sample: Self) -> Result<()> {
+        for (total, value) in self.0.iter_mut().zip(sample.0) {
+            if let Some(value) = value {
+                *total = Some(
+                    total
+                        .unwrap_or(0)
+                        .checked_add(value)
+                        .ok_or_else(|| io::Error::other("integer overflow in history totals"))?,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn bytes(self) -> Result<Bytes> {
+        let [received, sent] = self.0;
+        Ok(Bytes {
+            received: received.map(u64::try_from).transpose()?,
+            sent: sent.map(u64::try_from).transpose()?,
+        })
+    }
+}
+
+fn full_app_history(
+    db: &Connection,
+    range: Range,
+    bucket_seconds: i64,
+    selection: Selection<'_>,
+) -> Result<(Vec<Destination>, Vec<Bucket>)> {
+    let mut statement =
+        db.prepare("SELECT sampled_at, app, remote, received, sent FROM app_usage")?;
+    let mut rows = statement.query([])?;
+    let mut groups = HashMap::<(Option<String>, String), Sums>::new();
+    let mut buckets = [None::<Sums>; 120];
+    while let Some(row) = rows.next()? {
+        let time: i64 = row.get(0)?;
+        let app: Option<String> = row.get(1)?;
+        let remote: String = row.get(2)?;
+        let sample = Sums([row.get(3)?, row.get(4)?]);
+        let selected = match selection {
+            Selection::All => true,
+            Selection::App(name) => app.as_deref() == name,
+            Selection::Endpoint(name, address) => app.as_deref() == name && remote == address,
+            Selection::Interface(_) => false,
+        };
+        if selected {
+            let index = ((time - range.from) / bucket_seconds) as usize;
+            buckets[index].get_or_insert_default().add(sample)?;
+        }
+        groups.entry((app, remote)).or_default().add(sample)?;
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    let destinations = groups
+        .into_iter()
+        .map(|((app, remote), totals)| {
+            Ok(Destination {
+                app,
+                remote,
+                bytes: totals.bytes()?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let buckets = buckets
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, totals)| totals.map(|totals| (index, totals)))
+        .map(|(index, totals)| {
+            Ok(Bucket {
+                from: range.from + index as i64 * bucket_seconds,
+                bytes: totals.bytes()?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok((destinations, buckets))
+}
+
 fn interface_totals(
     db: &Connection,
     from: i64,
@@ -274,10 +379,13 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let mut statement = view.prepare(
-        "SELECT interface, MIN(sampled_at), MAX(sampled_at) FROM interface_usage
-         GROUP BY interface ORDER BY interface",
-    )?;
+    let mut statement = view.prepare(&format!(
+        "{INTERFACE_NAMES}
+         SELECT name,
+            (SELECT MIN(sampled_at) FROM interface_usage WHERE interface = name),
+            (SELECT MAX(sampled_at) FROM interface_usage WHERE interface = name)
+         FROM names WHERE name IS NOT NULL ORDER BY name"
+    ))?;
     let mut rows = statement.query([])?;
     let mut interfaces = Vec::new();
     while let Some(row) = rows.next()? {
@@ -291,11 +399,10 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         .zip(last)
         .map(|(first, last)| Range::new(first, last.saturating_add(1)))
         .transpose()?;
-    let period = period.or(bounds);
-    let Some(range) = period else {
+    let Some(range) = period.or(bounds) else {
         return Ok(Snapshot {
             bounds,
-            period,
+            period: None,
             destinations: Vec::new(),
             interfaces,
             interface_totals: None,
@@ -303,8 +410,24 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             buckets: Vec::new(),
         });
     };
-    let destinations = application_totals(&view, range)?;
     let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
+    let destinations = if period.is_none() {
+        let (destinations, buckets) = full_app_history(&view, range, bucket_seconds, selection)?;
+        if !matches!(selection, Selection::Interface(_)) {
+            return Ok(Snapshot {
+                bounds,
+                period: Some(range),
+                destinations,
+                interfaces,
+                interface_totals: None,
+                bucket_seconds,
+                buckets,
+            });
+        }
+        destinations
+    } else {
+        application_totals(&view, range)?
+    };
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
         Selection::All => (None, 0, None, None),
@@ -356,7 +479,7 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
         .collect::<rusqlite::Result<_>>()?;
     Ok(Snapshot {
         bounds,
-        period,
+        period: Some(range),
         destinations,
         interfaces,
         interface_totals,
