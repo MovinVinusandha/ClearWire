@@ -1,0 +1,79 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { readError, readHistory, type History, type Period, type ReadError, type Target } from "./history";
+
+export type TrafficRange = { seconds: number } | { period: Period | null };
+export type TrafficRequest = { range: TrafficRange; target: Target };
+type Outcome = { data: History } | { error: ReadError };
+
+export const defaultWindowSeconds = 5 * 60;
+const pollMilliseconds = 1000;
+
+export function recentPeriod(seconds: number): Period {
+  const end = Math.floor(Date.now() / 1000) + 1;
+  const from = Math.max(0, end - seconds);
+  return { from, to: from + seconds };
+}
+
+export function useTraffic(request: TrafficRequest) {
+  const inFlight = useRef<Promise<Outcome> | null>(null);
+  const [result, setResult] = useState<{ request: TrafficRequest; outcome: Outcome }>();
+  const [lastData, setLastData] = useState<{ data: History; request: TrafficRequest }>();
+  const refreshFocus = useRef<{ element: HTMLElement; pane: HTMLElement | null }>(null);
+
+  useLayoutEffect(() => {
+    const focus = refreshFocus.current;
+    refreshFocus.current = null;
+    if (result?.request === request && focus && document.activeElement === document.body) {
+      (focus.element.isConnected ? focus.element : focus.pane)?.focus({ preventScroll: true });
+    }
+  }, [request, result]);
+
+  useEffect(() => {
+    const { range } = request;
+    let active = true;
+    let refreshing = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function load() {
+      // Tauri reads cannot be cancelled. Let the old read finish before starting the latest one.
+      if (inFlight.current) await inFlight.current;
+      if (!active) return;
+
+      const period = "seconds" in range ? recentPeriod(range.seconds) : range.period;
+      const read = readHistory({ path: null, period, target: request.target }).then(
+        (data): Outcome => ({ data }),
+        (error: unknown): Outcome => ({ error: readError(error) }),
+      );
+      inFlight.current = read;
+      const outcome = await read;
+      inFlight.current = null;
+      if (!active) return;
+
+      const focused = document.activeElement;
+      if (refreshing && focused instanceof HTMLElement && focused !== document.body) {
+        refreshFocus.current = { element: focused, pane: focused.closest("[data-refresh-focus]") };
+      }
+      setResult({ request, outcome });
+      if ("data" in outcome) setLastData({ data: outcome.data, request });
+      refreshing = true;
+      timer = setTimeout(load, pollMilliseconds);
+    }
+
+    void load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [request]);
+
+  const outcome = result?.request === request ? result.outcome : undefined;
+  const history = outcome && "data" in outcome ? outcome.data : undefined;
+  const error = outcome && "error" in outcome ? outcome.error : undefined;
+  const previous = !outcome || (error && lastData?.request === request) ? lastData : undefined;
+  return {
+    history: history ?? (previous?.request.target === request.target ? previous.data : undefined),
+    shown: history ?? previous?.data,
+    error,
+    pending: !outcome,
+  };
+}

@@ -86,10 +86,12 @@ export function Overview({ period, seconds, buckets, onZoom }: Props) {
     const values = columns.map((column) => column[key]);
     return rateScale(values, Math.max(...values.map((value) => value ?? 0)) || 1);
   });
+  const canZoom = peak > 0 && zoom.to - zoom.from < duration;
   return (
     <button type="button" className="overview" aria-label="Zoom to Peak Traffic"
       title="Zoom to Peak Traffic. Bars show peak recorded rates on a separate scale for each direction."
-      disabled={peak === 0 || zoom.to - zoom.from >= duration} onClick={() => onZoom(zoom)}>
+      aria-disabled={!canZoom} tabIndex={canZoom ? undefined : -1}
+      onClick={() => { if (canZoom) onZoom(zoom); }}>
       <span className="overview-plot" aria-hidden="true">
         {columns.map((column) => (
           <span key={column.from} className={`overview-slot${column.sent === null && column.received === null ? " gap" : ""}`}
@@ -162,10 +164,13 @@ function areaPaths(slots: Slot[], direction: keyof typeof directionLabel, period
   return { fill, line };
 }
 
-export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode: ChartMode }) {
+export function Chart({ period, seconds, buckets, onZoom, mode, emptyMessage }: Props & {
+  mode: ChartMode; emptyMessage?: string;
+}) {
   const [inspected, setInspected] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const [hovered, setHovered] = useState<{ index: number; x: number; y: number } | null>(null);
-  const [drag, setDrag] = useState<{ start: number; end: number } | null>(null);
+  const [drag, setDrag] = useState<{ start: number; anchor: Period; end: number } | null>(null);
   const duration = period.to - period.from;
   const slots = useMemo(() => getSlots(period, seconds, buckets), [period, seconds, buckets]);
   const { paths, peakIndex, scale, unit } = useMemo(() => {
@@ -177,26 +182,37 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
     const paths = mode === "area" ? directions.map((key) => areaPaths(slots, key, period, scale.height)) : [];
     return { paths, peakIndex: Math.max(0, peakIndex), scale, unit: unitIndex(ceiling) };
   }, [slots, period, mode]);
-  const index = hovered?.index ?? inspected ?? peakIndex;
+  const clampIndex = (index: number) => Math.max(0, Math.min(slots.length - 1, index));
+  const inspectedIndex = inspected !== null && inspected >= period.from && inspected < period.to
+    ? Math.floor((inspected - period.from) / seconds) : peakIndex;
+  const index = clampIndex(hovered?.index ?? inspectedIndex);
   const current = slots[index];
   const bucket = current.bucket;
-  const inspection = bucket
-    ? directions.map((key) => `${directionLabel[key]} ${exactBytes(bucket[key])}`).join(", ")
-    : "No recorded deltas";
+  function describe(slot: Slot) {
+    const bytes = slot.bucket;
+    const details = bytes ? directions.map((key) => {
+      const value = bytes[key];
+      if (value === null) return `${directionLabel[key]} unavailable`;
+      return `${directionLabel[key]} ${exactBytes(value).replace(/\sB$/, " bytes")}, ${bandwidthLabel(slotRate(slot, key))}`;
+    }).join(". ") : "No recorded deltas";
+    return `${dateTime(slot.from)} UTC. ${details}.`;
+  }
 
   function inspect(next: number) {
+    const nextIndex = clampIndex(next);
+    if (nextIndex === index) return;
     setHovered(null);
-    setInspected(Math.max(0, Math.min(slots.length - 1, next)));
+    setInspected(slots[nextIndex].from);
+    setAnnouncement(describe(slots[nextIndex]));
   }
 
   function pointerIndex(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const elapsed = (event.clientX - bounds.left) / bounds.width * duration;
-    return Math.max(0, Math.min(slots.length - 1, Math.floor(elapsed / seconds)));
+    return clampIndex(Math.floor(elapsed / seconds));
   }
 
-  const dragStart = drag ? slots[Math.min(drag.start, drag.end)].from : 0;
-  const dragEnd = drag ? slots[Math.max(drag.start, drag.end)].to : 0;
+  const dragSlot = drag ? slots[clampIndex(drag.end)] : null;
   const guideStyle = (from: number, to: number): CSSProperties => ({
     left: percent((from - period.from) / duration), width: percent((to - from) / duration),
   });
@@ -221,23 +237,25 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
             if (event.button !== 0) return;
             const point = pointerIndex(event);
             event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ start: point, end: point });
+            setDrag({ start: point, anchor: slots[point], end: point });
           }}
           onPointerMove={(event) => {
             const point = pointerIndex(event);
             const bounds = event.currentTarget.getBoundingClientRect();
             setHovered({ index: point, x: (event.clientX - bounds.left) / bounds.width,
               y: (event.clientY - bounds.top) / bounds.height });
-            if (drag) setDrag({ start: drag.start, end: point });
+            if (drag) setDrag({ ...drag, end: point });
           }}
           onPointerUp={(event) => {
+            if (event.button !== 0) return;
             const end = pointerIndex(event);
-            setInspected(end);
+            setInspected(slots[end].from);
             setDrag(null);
             if (drag && drag.start !== end) {
+              setHovered(null);
               onZoom({
-                from: slots[Math.min(drag.start, end)].from,
-                to: slots[Math.max(drag.start, end)].to,
+                from: Math.min(drag.anchor.from, slots[end].from),
+                to: Math.max(drag.anchor.to, slots[end].to),
               });
             }
           }}
@@ -289,7 +307,10 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
               })}
             </div>
           )}
-          {drag && <div className="chart-brush" style={guideStyle(dragStart, dragEnd)} />}
+          {drag && dragSlot && <div className="chart-brush" style={guideStyle(
+            Math.max(period.from, Math.min(drag.anchor.from, dragSlot.from)),
+            Math.min(period.to, Math.max(drag.anchor.to, dragSlot.to)),
+          )} />}
           {hovered && !drag && (
             <div className="bucket-tooltip" title={`[${current.from}, ${current.to})`} style={{
               left: `clamp(6px, calc(${percent(hovered.x)} + 12px), calc(100% - min(234px, 100% - 12px) - 6px))`,
@@ -306,6 +327,7 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
             </div>
           )}
         </div>
+        {emptyMessage && <p className="chart-empty">{emptyMessage}</p>}
         <div className="x-axis" aria-hidden="true">
           {ticks.map((point) => (
             <span key={point} style={{ left: percent((point - period.from) / duration) }}>{axisTime(point, duration)}</span>
@@ -322,10 +344,12 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
       </div>
       <div className="inspection">
         <div className="inspection-results">
-          <div className="bucket-time" title={`[${current.from}, ${current.to})`}>
-            <time dateTime={new Date(current.from * 1000).toISOString()}>{dateTime(current.from)} UTC</time>
-            <span>{current.bucket ? `${decimal.format(current.to - current.from)} s interval` : "No recorded deltas"}</span>
-          </div>
+          <p className="bucket-time" tabIndex={0}>
+            <span className="sr-only">Current bucket. {describe(current)}</span>
+            <time aria-hidden="true" dateTime={new Date(current.from * 1000).toISOString()}
+              title={`[${current.from}, ${current.to})`}>{dateTime(current.from)} UTC</time>
+            <span aria-hidden="true">{current.bucket ? `${decimal.format(current.to - current.from)} s interval` : "No recorded deltas"}</span>
+          </p>
           {directions.map((key) => {
             const bytes = current.bucket?.[key] ?? null;
             const value = bandwidthRate(bytes, current.to - current.from);
@@ -346,7 +370,7 @@ export function Chart({ period, seconds, buckets, onZoom, mode }: Props & { mode
               aria-disabled={index === 0} onClick={() => inspect(index - 1)}>
               <Icon name="left" />
             </button>
-            <output className="sr-only">{dateTime(current.from)} UTC. {inspection}</output>
+            <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
             <button type="button" className="icon-button" aria-label="Next Bucket" title="Next Bucket"
               aria-disabled={index === slots.length - 1} onClick={() => inspect(index + 1)}>
               <Icon name="right" />

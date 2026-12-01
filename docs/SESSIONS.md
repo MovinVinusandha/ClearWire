@@ -79,3 +79,51 @@ Verified the production Linux/X11 app using the existing 139,202-row synthetic r
 Replaced the gradient view with a solid, curved stacked area chart and updated the stacked bars and below-axis legends using the supplied chart screenshots as visual references. Both views use the same recorded rate scale and show each hovered bucket's UTC timestamp, sent and received rates, and exact bytes. Gaps break the area curves and have their own hover message. Keyboard bucket inspection and drag zoom remain available.
 
 The native Linux/X11 app showed both hover styles with a small synthetic recording. A second run against the 139,202-row synthetic history checked exact tooltip values, gaps, tooltip containment at 700 × 600, keyboard inspection, and drag zoom. The curl summary, bucket sums, and CLI still agreed at 289,445,015 B sent and 19,250,581,129 B received across the full interval in either view, and agreed again after drag zoom. The production build, TypeScript, Rust formatting, Clippy, all six Rust tests, and `git diff --check` passed. Next, check the keyboard readout with a Linux screen reader.
+
+## 2026-12-01 · Desktop Live mode
+
+Fast-forwarded local `main` to reviewed commit `9bf1636` and created `feat/desktop-live-mode`. The read-only desktop app now follows a 300-second rolling window of committed TCP deltas. A serialized read updates the tree, graph, and summary together. Switching back to History restores its range. The Live footer reports the last recorded TCP timestamp and shows the opt-in recorder command when the window is empty. The timestamp can stay fixed while recording during a quiet interval.
+
+The native production app on Linux/X11 discovered curl during a controlled 12 MiB loopback download without a manual refresh. The received bars appeared and the summary increased from 451,372 B to 968,174 B while the selected endpoint stayed expanded and focused. For the curl endpoint `127.0.0.1:18080` over the exact displayed interval `[1796096129, 1796096429)`, the summary, graph buckets, and CLI history agreed on 0 B sent and 11,787,477 B received. Socket sampling can miss transfer bytes before the first baseline or after the last observed sample.
+
+Four Live/History round trips restored a custom UTC range and the selected endpoint. Checked the missing and empty database states, keyboard focus in the tree and bucket controls, focus after the selected endpoint aged out, a stable latest timestamp while the window advanced, and the 1,360 × 900 and 960 × 520 layouts. A delayed-read check verified that only the newest queued request runs, superseded results stay hidden, and leaving Live cancels polling.
+
+Root and desktop Rust formatting, root Clippy, all six Rust tests, the locked CLI build, npm install from the lockfile, TypeScript, the locked Tauri production build, and `git diff --check` passed. Traffic verification covered loopback. Next, check Live navigation and the bucket readout with a screen reader on Wayland. Changes are left unstaged and uncommitted for review.
+
+## 2026-12-01 · Follow latest in History
+
+Added a Follow latest toggle below the History range controls. It uses the existing serialized SQLite snapshot reader and one-second polling delay. The interval follows the clock at its selected width, with a five-minute default when no interval exists. Navigation and zoom pause follow. Resuming uses the width of the interval being inspected.
+
+Verified on the production Linux/X11 app with 4 MiB and 8 MiB rate-limited curl downloads from `127.0.0.1:18080`. The 45-second view discovered curl automatically and the received count grew from 671,267 B to 1,331,217 B. Zooming to the earlier peak froze the interval while the second download committed new data. Resuming caught up at the selected 11-second width. The summary, graph buckets, and CLI agreed on 3,422,315 B received in the paused interval `[1796097208, 1796097219)` and 5,199,574 B received in the resumed interval `[1796097225, 1796097236)`, with 0 B sent in both.
+
+Checked keyboard focus in the tree, bucket controls, peak overview, toggle, and range buttons. Previous-window navigation, zoom, and the toggle paused following. Verified empty and missing databases and used delayed reads to check cancellation and stale-result handling. Root and desktop Rust formatting, Clippy, six Rust tests, npm install from the lockfile, TypeScript, the locked Tauri build, and `git diff --check` passed. Traffic verification covered loopback and the recorder's sampled TCP deltas. Next, check Follow latest and pause announcements on Wayland with a screen reader. Changes remain unstaged and uncommitted.
+
+## 2026-12-01 · One desktop timeline
+
+Removed the Live/History selector and separate live request branch. The shared timeline opens following the most recent five minutes. Follow latest and range navigation control the same tree, graph, and summary. The footer retains the latest recorded timestamp.
+
+Verified with the production Linux/X11 desktop app and a temporary loopback recording that the range advanced, paused, resumed, and paused again on Reset to All History. Confirmed both old mode buttons were absent. TypeScript, the locked Tauri release build, Rust formatting, root Clippy, six Rust tests, and git diff --check passed. The Wayland screen-reader check remains pending.
+
+## 2026-12-01 · Unified timeline drag and follow verification
+
+Consolidated range requests into one timeline state and named the desktop section Traffic. The tree, graph, and summary use the same committed snapshot. Range-only changes keep the plot mounted while the next snapshot loads. A drag keeps its starting bucket anchored through a polling tick, and leaving follow cancels the next poll and discards any superseded result.
+
+Ran the production Linux/X11 desktop app with separate 4 MiB and 8 MiB controlled curl downloads at `127.0.0.1:18080`. Curl appeared automatically in the initial five-minute range. The selected app’s recorded receive total grew from 1,166,353 B to 2,333,783 B. Held the drag past a polling tick, selected the earlier spike, and verified the fixed interval stayed in place through four seconds of new commits. The summary, graph buckets, and CLI agreed on 3,509,249 B received and 0 B sent for `[1796098081, 1796098091)`. Following caught up at the same 10-second width with the same plot, selection, expansion, and chart style. The resumed interval `[1796098097, 1796098107)` also matched the CLI at 5,295,018 B received and 0 B sent.
+
+Verified a single Traffic section and Follow latest control, keyboard focus, hover, previous-window navigation, exact range entry, compact layout, missing and empty databases, and All History browsing from an empty recent window. The delayed-read check, Rust formatting, Clippy, six Rust tests, npm install from the lockfile, TypeScript, locked Tauri production build, and `git diff --check` passed. Traffic coverage was loopback. Next, check the timeline controls and inspection readout with a Wayland screen reader. Work remains unstaged and uncommitted.
+
+## 2026-12-01 · Keep refreshing every time range
+
+Removed Follow latest. The same serialized snapshot reader now polls for every interval. Exact and zoomed dates remain fixed and receive commits within their bounds. The Last 5 Minutes, Last Hour, and Last Day presets move with the clock, and All History extends as new records commit.
+
+Verified the production Linux/X11 app with two controlled curl downloads at `127.0.0.1:18080`. The selected application’s receive total grew from 727,481 B to 1,144,955 B while an exact range and keyboard focus stayed in place. For `[1796098514, 1796098704)`, the graph, summary, and CLI agreed on 3,324,982 B received and 0 B sent. After zooming, new samples outside the displayed interval advanced the latest-recorded timestamp while the graph stayed on the selected dates. Verified the moving presets, expanding All History, and recovery from a missing database when All History was selected.
+
+Rust formatting, Clippy, six Rust tests, npm install from the lockfile, TypeScript, the locked Tauri production build, and `git diff --check` passed. Native traffic verification covered loopback. Next, check range-menu and chart focus during automatic updates with a Wayland screen reader. Work remains unstaged and uncommitted.
+
+## 2026-12-01 · Unified timeline keyboard and Orca review
+
+Compared the working tree, including the untracked `desktop/src/useTraffic.ts`, with keyboard fix `ef6cbe1`. Restored its focusable paragraph readout and explicit, polite status text for intentional app, endpoint, and bucket changes. Background snapshots leave the selection and step announcements alone. A failed poll for the same request keeps the last successful snapshot and focus in place while the reader retries.
+
+Verified the production app with Orca 51.1 and WebKitGTK 2.54.2 in an isolated GNOME Wayland session. Tab reached the readout with visible focus, Enter activated Previous Bucket, and Space activated Next Bucket. Orca sent the current UTC timestamp, sent and received rates, and exact bytes to Speech Dispatcher when the readout received focus. App and endpoint selection and bucket stepping updated their polite status text, but Orca did not speak those live-region messages on this stack. Returning focus to the readout spoke the newly inspected bucket. New SQLite commits changed rolling and fixed-range readouts without moving focus, mutating the two announcement regions, or generating speech during the monitored refreshes. Temporarily removing the test database preserved the focused readout through repeated retries and recovery.
+
+The delayed-read check passed for serialization, superseded requests, fixed-range polling, and retry recovery. Root and desktop Rust formatting, Clippy, all six Rust tests, npm install from the lockfile, TypeScript, the locked Tauri production build, and `git diff --check` passed. Next, reduce the silent Wayland live-region behavior to a standalone WebKitGTK reproduction. Changes remain unstaged and uncommitted.

@@ -23,6 +23,7 @@ type Props = {
 export function AppTree({ destinations, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
+  const [focusedTarget, setFocusedTarget] = useState<Target>();
   useEffect(() => {
     if (!reveal) return;
     const row = [...(tree.current?.querySelectorAll<HTMLElement>(".tree-row") ?? [])]
@@ -33,7 +34,10 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect,
   const term = search.trim().toLocaleLowerCase();
   const selected = targetKey(selection);
   const groups = byApplication(destinations);
-  if (selection.kind !== "all" && !groups.has(selection.app)) groups.set(selection.app, []);
+  const retained = focusedTarget ? [selection, focusedTarget] : [selection];
+  for (const target of retained) {
+    if (target.kind !== "all" && !groups.has(target.app)) groups.set(target.app, []);
+  }
   const totals = new Map(Array.from(groups, ([app, rows]) => [app, sumBytes(rows)]));
   const peak = directions.reduce((value, direction) => {
     for (const bytes of totals.values()) value = Math.max(value, Number(bytes[direction] ?? 0));
@@ -46,8 +50,10 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect,
     const app: Target = { kind: "app", app: name };
     const key = targetKey(app);
     const remotes = new Map<string, ByteCounts | undefined>(rows.map((row) => [row.remote, row]));
-    if (selection.kind === "endpoint" && selection.app === name && !remotes.has(selection.remote)) {
-      remotes.set(selection.remote, undefined);
+    for (const target of retained) {
+      if (target.kind === "endpoint" && target.app === name && !remotes.has(target.remote)) {
+        remotes.set(target.remote, undefined);
+      }
     }
     const entries = [...remotes];
     const filtered = appName(name).toLocaleLowerCase().includes(term)
@@ -117,12 +123,18 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect,
       </div>
       <p className="sr-only" id="tree-help">Use arrow keys to move or expand. Press Enter or Space to select.</p>
       <div className="tree-scroll" ref={tree} role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTarget(undefined);
+        }}
         data-large-list={nodes.length > 50 ? "" : undefined}>
         {nodes.map((node, index) => (
           <div key={node.key} data-key={node.key} className={`tree-row level-${node.level}`}
             role="treeitem" aria-level={node.level} aria-selected={node.key === selected}
             aria-expanded={node.children ? isOpen(node.key) : undefined}
-            tabIndex={node.key === tabKey ? 0 : -1} onFocus={() => setFocusKey(node.key)}
+            tabIndex={node.key === tabKey ? 0 : -1} onFocus={() => {
+              setFocusKey(node.key);
+              setFocusedTarget(node.target);
+            }}
             onKeyDown={(event) => handleKey(event, node, index)}
             onClick={(event) => {
               event.currentTarget.focus();

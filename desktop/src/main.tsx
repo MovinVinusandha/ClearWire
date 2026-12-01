@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { AppTree, Icon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
 import {
   ALL, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
-  parseDateInput, periodLabel, readError, readableBytes, readHistory, sumBytes, targetKey, targetName, volume,
-  type ByteCounts, type Destination, type History, type HistoryRequest, type Period, type ReadError, type Target,
+  parseDateInput, periodLabel, readableBytes, sumBytes, targetKey, targetName, volume,
+  type ByteCounts, type Destination, type Period, type Target,
 } from "./history";
+import { defaultWindowSeconds, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
 import "./style.css";
 
-type Result = { request: HistoryRequest; refresh: number; data: History } |
-  { request: HistoryRequest; refresh: number; error: ReadError };
+const recorderCommand = "cargo run --locked -- record";
+const recentRanges = [
+  { seconds: defaultWindowSeconds, label: "Last 5 Minutes" },
+  { seconds: 3600, label: "Last Hour" },
+  { seconds: 86400, label: "Last Day" },
+];
 
 function historyExtent(period: Period, bounds: Period | null): Period {
   return { from: Math.min(period.from, bounds?.from ?? period.from), to: Math.max(period.to, bounds?.to ?? period.to) };
@@ -66,9 +71,21 @@ function TimeZoom({ period, bounds, onChange }: {
   );
 }
 
-function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
-  period: Period; bounds: Period | null; isAllHistory: boolean;
-  onChange: (period: Period | null) => void; pending: boolean;
+function RangeButton({ label, icon, unavailable, onClick }: {
+  label: string; icon: string; unavailable: boolean; onClick: () => void;
+}) {
+  return (
+    <button type="button" className="icon-button" title={label} aria-label={label}
+      aria-disabled={unavailable} tabIndex={unavailable ? -1 : undefined}
+      onClick={() => { if (!unavailable) onClick(); }}>
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+function RangeControls({ period, bounds, range, onChange, pending }: {
+  period: Period | null; bounds: Period | null; range: TrafficRange;
+  onChange: (range: TrafficRange) => void; pending: boolean;
 }) {
   const [error, setError] = useState("");
   const [invalidField, setInvalidField] = useState("");
@@ -76,15 +93,20 @@ function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
   const toInput = useRef<HTMLInputElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const isAllHistory = "period" in range && range.period === null;
+  const rangeLabel = "seconds" in range
+    ? recentRanges.find(({ seconds }) => seconds === range.seconds)?.label ?? "Selected Range"
+    : isAllHistory ? "All History" : "Selected Range";
 
   function resetFields() {
-    if (fromInput.current) fromInput.current.value = dateInput(period.from);
-    if (toInput.current) toInput.current.value = dateInput(period.to);
+    const dates = period ?? recentPeriod(defaultWindowSeconds);
+    if (fromInput.current) fromInput.current.value = dateInput(dates.from);
+    if (toInput.current) toInput.current.value = dateInput(dates.to);
     setError("");
     setInvalidField("");
   }
 
-  function choose(next: Period | null) {
+  function choose(next: TrafficRange) {
     popover.current?.hidePopover();
     trigger.current?.focus();
     onChange(next);
@@ -103,42 +125,34 @@ function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
       setError(from === null || to === null ? "Enter a UTC date as YYYY-MM-DD HH:MM:SS." : "End must be after start.");
       (form.elements.namedItem(invalid) as HTMLInputElement).focus();
     } else if (from !== null && to !== null) {
-      choose({ from, to });
+      choose({ period: { from, to } });
     }
   }
 
-  const extent = historyExtent(period, bounds);
-  const duration = period.to - period.from;
+  const dates = period ?? recentPeriod(defaultWindowSeconds);
+  const extent = historyExtent(dates, bounds);
+  const duration = dates.to - dates.from;
   const fullDuration = extent.to - extent.from;
+  const setPeriod = (period: Period) => onChange({ period });
 
   return (
     <div className="range-controls">
-      <button type="button" className="icon-button" title="Previous Time Window" aria-label="Previous Time Window"
-        disabled={period.from <= extent.from} onClick={() => onChange(fitPeriod(extent, duration, period.from - duration))}>
-        <Icon name="left" />
-      </button>
-      <button type="button" className="icon-button" title="Zoom Out" aria-label="Zoom Out"
-        disabled={duration >= fullDuration} onClick={() => onChange(zoomPeriod(period, extent, Math.min(fullDuration, duration * 2)))}>
-        <Icon name="minus" />
-      </button>
+      <RangeButton label="Previous Time Window" icon="left" unavailable={!period || dates.from <= extent.from}
+        onClick={() => setPeriod(fitPeriod(extent, duration, dates.from - duration))} />
+      <RangeButton label="Zoom Out" icon="minus" unavailable={!period || duration >= fullDuration}
+        onClick={() => setPeriod(zoomPeriod(dates, extent, Math.min(fullDuration, duration * 2)))} />
       <button type="button" className="range-trigger" ref={trigger}
         popoverTarget="time-range" aria-haspopup="dialog" title="Set Time Range">
         <Icon name="calendar" />
-        <span>{isAllHistory ? "All History" : "Selected Range"}</span>
+        <span>{rangeLabel}</span>
         <Icon name="down" />
       </button>
-      <button type="button" className="icon-button" title="Zoom In" aria-label="Zoom In"
-        disabled={duration <= 1} onClick={() => onChange(zoomPeriod(period, extent, Math.floor(duration / 2)))}>
-        <Icon name="plus" />
-      </button>
-      <button type="button" className="icon-button" title="Next Time Window" aria-label="Next Time Window"
-        disabled={period.to >= extent.to} onClick={() => onChange(fitPeriod(extent, duration, period.from + duration))}>
-        <Icon name="right" />
-      </button>
-      <button type="button" className="icon-button" title="Reset to All History"
-        aria-label="Reset to All History" disabled={!bounds || isAllHistory} onClick={() => onChange(null)}>
-        <Icon name="reset" />
-      </button>
+      <RangeButton label="Zoom In" icon="plus" unavailable={!period || duration <= 1}
+        onClick={() => setPeriod(zoomPeriod(dates, extent, Math.floor(duration / 2)))} />
+      <RangeButton label="Next Time Window" icon="right" unavailable={!period || dates.to >= extent.to}
+        onClick={() => setPeriod(fitPeriod(extent, duration, dates.from + duration))} />
+      <RangeButton label="Reset to All History" icon="reset" unavailable={!bounds || isAllHistory}
+        onClick={() => onChange({ period: null })} />
       <div className="range-popover" id="time-range" popover="auto" ref={popover}
         role="dialog" aria-labelledby="range-title"
         onToggle={(event) => { if (event.newState === "open") resetFields(); }}>
@@ -150,13 +164,10 @@ function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
           </button>
         </header>
         <div className="range-presets" role="group" aria-label="Time range presets">
-          <button type="button" disabled={!bounds} onClick={() => choose(null)}>All History</button>
-          <button type="button" disabled={!bounds} onClick={() => {
-            if (bounds) choose({ from: Math.max(0, bounds.to - 3600), to: bounds.to });
-          }}>Last Hour</button>
-          <button type="button" disabled={!bounds} onClick={() => {
-            if (bounds) choose({ from: Math.max(0, bounds.to - 86400), to: bounds.to });
-          }}>Last Day</button>
+          {recentRanges.map(({ seconds, label }) => (
+            <button key={seconds} type="button" onClick={() => choose({ seconds })}>{label}</button>
+          ))}
+          <button type="button" onClick={() => choose({ period: null })}>All History</button>
         </div>
         <form className="range-form" onSubmit={apply} noValidate>
           <fieldset className="range-fields">
@@ -165,13 +176,13 @@ function RangeControls({ period, bounds, isAllHistory, onChange, pending }: {
               Start
               <input ref={fromInput} id="period-from" name="from" type="text" autoComplete="off" spellCheck={false}
                 aria-invalid={invalidField === "from"} aria-describedby="range-help range-message"
-                defaultValue={dateInput(period.from)} />
+                defaultValue={dateInput(dates.from)} />
             </label>
             <label data-invalid={invalidField === "to" || undefined}>
               End (Exclusive)
               <input ref={toInput} id="period-to" name="to" type="text" autoComplete="off" spellCheck={false}
                 aria-invalid={invalidField === "to"} aria-describedby="range-help range-message"
-                defaultValue={dateInput(period.to)} />
+                defaultValue={dateInput(dates.to)} />
             </label>
           </fieldset>
           <p className="range-help" id="range-help">YYYY-MM-DD HH:MM:SS</p>
@@ -192,7 +203,7 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
     return order > 0 ? 1 : order < 0 ? -1 : 0;
   });
   return (
-    <section className="ranking" aria-label={title}>
+    <section className="ranking" aria-label={title} tabIndex={-1} data-refresh-focus>
       <h3>{title}</h3>
       {ranking.length ? (
         <ol>
@@ -278,39 +289,18 @@ function Summary({ catalog, period, totals, selection, onSelect }: {
 }
 
 function App() {
-  const [request, setRequest] = useState<HistoryRequest>({ path: null, period: null, target: ALL });
+  const [request, setRequest] = useState<TrafficRequest>({
+    range: { seconds: defaultWindowSeconds }, target: ALL,
+  });
   const [expanded, setExpanded] = useState(() => new Set(["all"]));
-  const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<Result>();
-  const [lastData, setLastData] = useState<History>();
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
+  const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
   const selection = request.target;
-  const current = result?.request === request && result.refresh === refresh ? result : undefined;
-  const history = current && "data" in current ? current.data : undefined;
-  const error = current && "error" in current ? current.error : undefined;
-  const pending = current === undefined;
-  const shown = history ?? (pending ? lastData : undefined);
-  const rangePeriod = request.period ?? shown?.period;
+  const { history, error, pending, shown } = useTraffic(request);
+  const rangePeriod = shown?.period ?? ("period" in request.range ? request.range.period : null);
   const rangeBounds = shown?.bounds ?? null;
-  const catalog = shown?.period?.from === rangePeriod?.from && shown?.period?.to === rangePeriod?.to
-    ? shown?.destinations : undefined;
-
-  useEffect(() => {
-    let active = true;
-    readHistory(request).then(
-      (data) => {
-        if (!active) return;
-        setResult({ request, refresh, data });
-        setLastData(data);
-      },
-      (reason: unknown) => {
-        if (active) setResult({ request, refresh, error: readError(reason) });
-      },
-    );
-    return () => { active = false; };
-  }, [request, refresh]);
 
   function select(target: Target, reveal = false) {
     if (reveal) {
@@ -322,38 +312,35 @@ function App() {
         return next;
       });
     }
-    if (targetKey(selection) !== targetKey(target)) setRequest({ ...request, target });
+    if (targetKey(selection) === targetKey(target)) return;
+    const context = target.kind === "endpoint" ? ` for ${targetName({ kind: "app", app: target.app })}` : "";
+    setSelectionAnnouncement(`Selected ${targetName(target)}${context}.`);
+    setRequest((previous) => ({ ...previous, target }));
   }
 
-  function changePeriod(period: Period | null) {
-    setRequest((previous) => ({ ...previous, period }));
+  function changeRange(range: TrafficRange) {
+    setRequest((previous) => ({ ...previous, range }));
   }
 
-  const selectedRows = destinationsFor(history?.destinations ?? [], selection);
-  const currentTotals = sumBytes(selectedRows);
-  const chart = history?.period && history.buckets.length > 0;
-  const rangeKey = rangePeriod ? `${rangePeriod.from}:${rangePeriod.to}` : "";
-  let emptyTitle = "No Traffic in This Interval";
-  let emptyMessage = "Choose another time range or reset to All History.";
-  if (!history?.bounds) {
-    emptyTitle = "No Recorded TCP Traffic";
-    emptyMessage = "Record some TCP traffic and refresh.";
-  } else if (history.destinations.length > 0 && selectedRows.length === 0) {
-    emptyTitle = "No Traffic for This Selection";
-    emptyMessage = "Select another application or endpoint, or choose a different time range.";
+  function changePeriod(period: Period) {
+    changeRange({ period });
   }
+
+  const currentTotals = sumBytes(destinationsFor(history?.destinations ?? [], selection));
 
   return (
     <>
-      <a className="skip-link" href="#bandwidth">Skip to Bandwidth</a>
+      <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
         <AppTree destinations={shown?.destinations ?? []}
           selection={selection} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
-          toolbar={
-            <button type="button" className="icon-button refresh-history" title="Refresh History"
-              aria-label="Refresh History" onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" /></button>
-          }
+          toolbar={(
+            <button type="button" className="icon-button refresh-traffic" title="Refresh Traffic"
+              aria-label="Refresh Traffic" onClick={() => setRequest((previous) => ({ ...previous }))}>
+              <Icon name="refresh" />
+            </button>
+          )}
           footer={(
             <footer className="source-footer">
               <div className="source-totals" aria-label="Selected traffic totals" role="group">
@@ -364,14 +351,20 @@ function App() {
                   </span>
                 ))}
               </div>
-              {chart && history.period && (
-                <Overview period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
+              {shown?.period && (
+                <Overview period={shown.period} seconds={shown.bucketSeconds} buckets={shown.buckets}
                   onZoom={changePeriod} />
               )}
-              {rangePeriod ? (
-                <RangeControls period={rangePeriod} bounds={rangeBounds} isAllHistory={request.period === null}
-                  pending={pending} onChange={changePeriod} />
-              ) : <span className="no-range muted">No time range</span>}
+              <RangeControls period={rangePeriod} bounds={rangeBounds} range={request.range}
+                pending={pending} onChange={changeRange} />
+              {rangeBounds ? (
+                <small className="recorded-at muted">
+                  Latest recorded TCP data
+                  <time dateTime={new Date((rangeBounds.to - 1) * 1000).toISOString()}>{dateTime(rangeBounds.to - 1)} UTC</time>
+                </small>
+              ) : history && (
+                <small className="recorded-at muted">To start recording, run <code translate="no">{recorderCommand}</code></small>
+              )}
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {
@@ -379,10 +372,10 @@ function App() {
             if (!next.delete(key)) next.add(key);
             return next;
           })} />
-        <main className="center-panel" id="bandwidth" tabIndex={-1}>
+        <main className="center-panel" id="traffic" tabIndex={-1} data-refresh-focus>
           <header className="chart-heading">
             <div className="chart-heading-row">
-              <h1 id="chart-title">Bandwidth</h1>
+              <h1 id="chart-title">Traffic</h1>
               <div className="chart-mode" role="group" aria-label="Chart style">
                 <button type="button" aria-pressed={chartMode === "area"} onClick={() => setChartMode("area")}>
                   Area
@@ -397,40 +390,50 @@ function App() {
               {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
             </p>
           </header>
-          <div className="sr-only" role="status">
-            {pending ? "Loading history…" : history ? `History loaded for ${targetName(selection)}.` : ""}
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {selectionAnnouncement}
           </div>
-          {pending ? (
-            <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span><h2>Loading History…</h2></div>
-          ) : error ? (
+          {error && history && (
+            <p className="refresh-message" role="status">Showing the last loaded traffic. Refresh will retry automatically.</p>
+          )}
+          {pending && !history ? (
+            <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
+              <h2>Loading traffic…</h2>
+            </div>
+          ) : error && !history ? (
             <div className="center-state" role="alert">
               <span className="state-mark"><Icon name="database" /></span>
               {error.kind === "missing" ? (
                 <>
                   <h2>History Database Missing</h2>
-                  <p>Start the recorder to create the default database, then refresh.</p>
-                  <code translate="no">cargo run --locked -- record</code>
+                  <p>Start the recorder to create the default database. Traffic checks automatically.</p>
+                  <code translate="no">{recorderCommand}</code>
                 </>
               ) : (
                 <>
                   <h2>Could Not Read History</h2>
-                  <p>Check the recorder and file permissions, then refresh.</p>
+                  <p>Check file permissions. Traffic will try again automatically.</p>
                   <p className="path-detail">{error.message}</p>
                 </>
               )}
             </div>
-          ) : chart && history.period ? (
-            <Chart key={`${rangeKey}:${targetKey(selection)}:${history.bucketSeconds}`}
-              period={history.period} seconds={history.bucketSeconds} buckets={history.buckets} onZoom={changePeriod} mode={chartMode} />
+          ) : history?.period ? (
+            <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
+              onZoom={changePeriod} mode={chartMode}
+              emptyMessage={!history.buckets.length
+                ? history.destinations.length ? "No traffic for this selection"
+                  : "No recorded traffic in this interval"
+                : undefined} />
           ) : (
             <div className="center-state">
               <span className="state-mark"><Icon name="pulse" /></span>
-              <h2>{emptyTitle}</h2><p>{emptyMessage}</p>
+              <h2>No Recorded TCP Traffic</h2>
             </div>
           )}
           {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
         </main>
-        <Summary catalog={catalog} period={history?.period} totals={history ? currentTotals : undefined} selection={selection} onSelect={(target) => select(target, true)} />
+        <Summary catalog={history?.destinations} period={history?.period} totals={history ? currentTotals : undefined}
+          selection={selection} onSelect={(target) => select(target, true)} />
       </div>
     </>
   );

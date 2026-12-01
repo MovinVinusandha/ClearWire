@@ -1,6 +1,6 @@
 # Traffic Monitor
 
-A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app browses recorded TCP traffic by application and endpoint.
+A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app follows recent recorded TCP traffic and browses history by application and endpoint.
 
 ## Browse history on Linux
 
@@ -20,11 +20,11 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 ./desktop/src-tauri/target/release/traffic-monitor-desktop
 ```
 
-The window opens the [default recorder database](#record-and-query-local-usage) read-only. Use **Refresh History** beside search to see commits from a running recorder. To create the default database and start recording, run `cargo run --locked -- record` separately.
+The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded TCP timestamp. Start recording separately with `cargo run --locked -- record`.
 
-Select an application in the tree, then expand it to select an endpoint. The arrow keys move and expand branches, and Enter or Space selects the focused row. The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** below the main graph, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar history controls also step between time windows, zoom in or out, and accept exact dates. **All History** resets the view to the first through the last stored TCP delta. The **Last Hour** and **Last Day** presets end immediately after that last stored delta. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
+Select an application in the tree, then expand it to select an endpoint. The arrow keys move and expand branches, and Enter or Space selects the focused row. The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** below the main graph, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored TCP delta. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
 
-Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike. Interface history remains available through the CLI.
+Tab to the bucket readout before the stepper buttons to read its UTC timestamp, rates, and exact bytes. Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike. Interface history remains available through the CLI.
 
 The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. **Bandwidth Total** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
 
