@@ -7,3 +7,5 @@
 - Added opt-in SQLite recording with time-range queries for received and sent bytes by application and remote destination, plus separate totals for a selected interface.
 - Added a Linux desktop history browser with a searchable application and endpoint tree, an interactive TCP bandwidth graph, and exact received and sent totals for the selected UTC interval.
 - Redesigned the desktop history browser with continuous light panes, clearer sent and received totals, and a compact time-range control and peak-zoom overview.
+- Added time-window navigation and a time-zoom slider, and improved chart readability across large bandwidth differences.
+- Added solid area and stacked bar chart styles with hover details, kept Top Applications selectable across filters, and simplified the history toolbar and selected-period totals.

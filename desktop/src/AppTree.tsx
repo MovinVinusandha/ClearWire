@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ALL, appName, byApplication, directions, sumBytes, targetKey, targetName,
   type ByteCounts, type Destination, type Target,
@@ -14,12 +14,22 @@ type Props = {
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
   toolbar: ReactNode;
+  search: string;
+  onSearch: (value: string) => void;
+  reveal?: { key: string };
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, selection, expanded, onToggle, onSelect, toolbar, footer }: Props) {
-  const [search, setSearch] = useState("");
+export function AppTree({ destinations, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+  const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
+  useEffect(() => {
+    if (!reveal) return;
+    const row = [...(tree.current?.querySelectorAll<HTMLElement>(".tree-row") ?? [])]
+      .find((item) => item.dataset.key === reveal.key);
+    row?.scrollIntoView({ block: "nearest" });
+    setFocusKey(reveal.key);
+  }, [reveal]);
   const term = search.trim().toLocaleLowerCase();
   const selected = targetKey(selection);
   const groups = byApplication(destinations);
@@ -89,22 +99,24 @@ export function AppTree({ destinations, selection, expanded, onToggle, onSelect,
 
   return (
     <aside className="tree-panel" aria-labelledby="tree-title">
-      {toolbar}
       <div className="tree-heading">
-        <label className="search">
-          <Icon name="search" />
-          <span className="sr-only">Search applications and endpoints</span>
-          <input type="search" name="tree-search" autoComplete="off" spellCheck={false}
-            placeholder="Search…" value={search}
-            onChange={(event) => setSearch(event.target.value)} />
-        </label>
+        <div className="tree-search">
+          <label className="search">
+            <Icon name="search" />
+            <span className="sr-only">Search applications and endpoints</span>
+            <input type="search" name="tree-search" autoComplete="off" spellCheck={false}
+              placeholder="Search…" value={search}
+              onChange={(event) => onSearch(event.target.value)} />
+          </label>
+          {toolbar}
+        </div>
         <div className="pane-heading-row">
           <h2 id="tree-title">Applications</h2>
           <span className="count" title={`${matches} matching applications`}>{matches}</span>
         </div>
       </div>
       <p className="sr-only" id="tree-help">Use arrow keys to move or expand. Press Enter or Space to select.</p>
-      <div className="tree-scroll" role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
+      <div className="tree-scroll" ref={tree} role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
         data-large-list={nodes.length > 50 ? "" : undefined}>
         {nodes.map((node, index) => (
           <div key={node.key} data-key={node.key} className={`tree-row level-${node.level}`}
@@ -147,6 +159,9 @@ const shapes: Record<string, ReactNode> = {
   pulse: <path d="M2 12h5l3-7 4 14 3-7h5" />,
   search: <><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /></>,
   down: <path d="m7 10 5 5 5-5" />,
+  left: <path d="m14 7-5 5 5 5" />,
+  minus: <path d="M6 12h12" />,
+  plus: <path d="M6 12h12m-6-6v12" />,
   right: <path d="m10 7 5 5-5 5" />,
   app: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M4 9h16" /></>,
   endpoint: <><circle cx="12" cy="12" r="4" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></>,
