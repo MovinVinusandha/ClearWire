@@ -2,6 +2,93 @@
 
 A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. The desktop app browses recorded traffic by application, endpoint, or network interface.
 
+## Install the Ubuntu preview
+
+The local `.deb` preview targets **Ubuntu 24.04 LTS (amd64)** with a graphical login session. Install from the directory containing the review package. APT resolves the GTK 3, WebKitGTK 4.1, SQLite, and other runtime dependencies.
+
+```sh
+sudo apt install ./traffic-monitor_0.1.0-preview.1_amd64.deb
+```
+
+Open **Traffic Monitor** from the application menu or run `traffic-monitor-desktop`. Use the separate `traffic-monitor` executable to record and query history.
+
+```sh
+traffic-monitor --help
+```
+
+### Record with the installed preview
+
+Recording and login startup are opt-in. The desktop shows the compact recorder status and opens the unified timeline on the past five minutes. Close and reopen the window while recording to return to the same on-disk history.
+
+Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start traffic-monitor.service
+```
+
+Run this separate command to enable startup at future logins.
+
+```sh
+systemctl --user enable traffic-monitor.service
+```
+
+Both the background service and foreground `traffic-monitor record` use the same [default history database](#record-and-query-local-usage). Use one recorder for that database. See the [service command table](#record-in-the-background-on-linux) for status, stop, and login disablement.
+
+Per-application and endpoint history measures observed TCP traffic. Connections that start and finish between samples can be missed. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
+
+### Migrate a manually installed recorder
+
+The packaged unit is at `/usr/lib/systemd/user/traffic-monitor.service` and runs `/usr/bin/traffic-monitor record`. An existing user unit, typically at `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/traffic-monitor.service`, takes precedence. User drop-ins can also override the executable or state directory.
+
+Before starting the packaged recorder, inspect the current unit and login setting.
+
+```sh
+systemctl --user show traffic-monitor.service -p FragmentPath -p DropInPaths -p ExecStart
+systemctl --user is-enabled traffic-monitor.service
+```
+
+Stop and disable the old unit while it is still in place.
+
+```sh
+systemctl --user stop traffic-monitor.service
+systemctl --user disable traffic-monitor.service
+```
+
+Move the old unit and any drop-ins you identified to a backup directory outside the systemd user unit search path. Keep the old `~/.local/bin/traffic-monitor-recorder` executable with the backup if you want to roll back. Run `systemctl --user daemon-reload` and inspect the unit again to confirm the packaged path and executable. Reapply any intended `XDG_STATE_HOME` setting so the service, GUI, and CLI keep using your existing database. Then choose whether to start recording now and whether to enable startup at future logins using the separate commands above.
+
+### Upgrade or uninstall
+
+For an upgrade, close the desktop and stop the service if it is running. Use APT to install the newer local file, then reload the user manager. Start the service again if you want to resume immediately. Package installation preserves the existing login enablement, history, and retention preference.
+
+```sh
+sudo apt install ./traffic-monitor_NEW_VERSION_amd64.deb
+systemctl --user daemon-reload
+```
+
+To remove the preview, close the desktop and stop and disable the service as your user before removing the package.
+
+```sh
+systemctl --user stop traffic-monitor.service
+systemctl --user disable traffic-monitor.service
+sudo apt remove traffic-monitor
+systemctl --user daemon-reload
+```
+
+APT removes the package-owned binaries, launcher, icon, and unit. Your history and retention preference remain in the database and can be read after reinstalling. Any units or overrides you installed manually remain under your control.
+
+### Build the local preview
+
+Build inside Ubuntu 24.04 amd64 with stable Rust, Node.js 22.12 or later, and npm. Install the system build dependencies before running the script.
+
+```sh
+sudo apt install build-essential pkg-config libsqlite3-dev libgtk-3-dev \
+    libwebkit2gtk-4.1-dev libxdo-dev dpkg-dev
+./scripts/build-linux-preview.sh
+```
+
+The script uses both Cargo lockfiles and the npm lockfile. It builds both executables, calculates their Debian shared-library dependencies, and uses the Tauri Debian bundler for the package, launcher, and icon. It prints the artifact path, size, and SHA-256 checksum. Packages land in the ignored `target/linux-preview/` directory. Pass an alternate package version such as `0.1.0-preview.0` to build a predecessor for local upgrade testing.
+
 ## Record and browse traffic on Linux
 
 Use a current stable Rust toolchain, Node.js 22.12 or later (a supported LTS release), npm, and a graphical Linux session. Install a C toolchain, `pkg-config`, the SQLite development library, GTK 3, and WebKitGTK 4.1. On Debian or Ubuntu the main packages are `build-essential pkg-config libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev`. On Fedora install `gcc pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel`. See [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) for distribution-specific setup.
@@ -106,7 +193,7 @@ The script creates a synthetic 30-day recording under a temporary state director
 
 ### Record in the background on Linux
 
-Use the systemd user manager in your login session. From the repository root, install the built CLI and service for your account. Installation leaves recording and login startup as they were.
+Use the systemd user manager in your login session. The manual setup below is for source builds. If you installed the Ubuntu preview, use its [packaged recorder instructions](#record-with-the-installed-preview). From the repository root, install the built CLI and service for your account. Installation leaves recording and login startup as they were.
 
 ```sh
 cargo build --release --locked

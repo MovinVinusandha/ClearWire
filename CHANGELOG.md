@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a local Debian preview package for Ubuntu 24.04 amd64 with the desktop launcher, recorder CLI, and opt-in systemd user service. Package upgrades preserve user history, retention, and recorder login settings.
 - Added a Linux terminal monitor showing incoming and outgoing rates and cumulative usage per interface.
 - Added an opt-in `--apps` view showing Linux TCP connections, their owning applications and remote endpoints, and bytes received and sent over each socket's lifetime.
 - Added opt-in SQLite recording with time-range queries for received and sent bytes by application and remote destination, plus separate totals for a selected interface.
