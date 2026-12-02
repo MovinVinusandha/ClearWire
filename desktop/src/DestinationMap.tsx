@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "./AppTree";
 import {
   appName, directionLabel, directions, exactBytes, executableName, rawEndpoint, sumBytes, volume, whole,
@@ -110,15 +110,11 @@ export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const attempted = useRef(false);
-
-  function change(value: Coordinate | null, automatic = false) {
+  function change(value: Coordinate | null) {
     onChange(value);
     setError("");
-    if (!automatic) {
-      panel.current?.hidePopover();
-      trigger.current?.focus();
-    }
+    panel.current?.hidePopover();
+    trigger.current?.focus();
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -133,13 +129,13 @@ export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
     }
   }
 
-  async function find(address?: string, automatic = false) {
+  async function find(address?: string) {
     setError("");
     setBusy(true);
     try {
       const point = address === undefined ? await detectDevice() : await lookupDevice(address);
       if (!point) throw new Error("The local database has no location for that IP. Enter a public IP or use coordinates.");
-      change(point, automatic);
+      change(point);
     } catch (failure) {
       setError(typeof failure === "string" ? failure :
         failure instanceof Error ? failure.message : "Could not save the device location.");
@@ -148,13 +144,6 @@ export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
     }
   }
 
-  const detectAutomatically = useEffectEvent(() => { void find(undefined, true); });
-  useEffect(() => {
-    if (!enabled || origin || attempted.current) return;
-    attempted.current = true;
-    detectAutomatically();
-  }, [enabled, origin]);
-
   if (!enabled) return null;
 
   return (
@@ -162,17 +151,21 @@ export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
       <button type="button" className="device-location-trigger" ref={trigger} popoverTarget="device-location"
         aria-haspopup="dialog" title={error || (busy ? "Looking up public IP…" : undefined)}>Device Location</button>
       <div className="map-device-popover" ref={panel} id="device-location" popover="auto"
-        role="dialog" aria-labelledby="device-location-title" aria-busy={busy}>
+        role="dialog" aria-labelledby="device-location-title">
         <h2 id="device-location-title">Device Location</h2>
-        <p className="muted">Map uses ipify to detect your public IP when no location is saved. The local database estimates your location.</p>
         {origin && <p className="muted">Device location set. Map lines connect to destinations with a location.</p>}
+        <div className="map-setting-actions">
+          <button type="button" aria-disabled={busy} aria-describedby="device-detection-provider"
+            onClick={() => { if (!busy) void find(); }}>Detect my location</button>
+        </div>
+        <p className="muted" id="device-detection-provider">Detection contacts ipify for your public IP. The local database estimates its location.</p>
+        {busy && <p className="muted" role="status">Looking up location…</p>}
         <form onSubmit={(event) => {
           event.preventDefault();
           void find(String(new FormData(event.currentTarget).get("publicIp")));
         }}>
           <label>Public IP <input name="publicIp" type="text" required autoComplete="off" spellCheck={false} /></label>
           <div className="map-setting-actions">
-            <button type="button" disabled={busy} onClick={() => void find()}>{busy ? "Looking Up…" : "Detect Public IP"}</button>
             <button type="submit" disabled={busy}>Use IP</button>
           </div>
         </form>
