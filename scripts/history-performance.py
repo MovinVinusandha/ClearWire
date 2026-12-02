@@ -194,7 +194,15 @@ def desktop_timings(app, phase):
         try:
             results["launch to usable recent"].append(elapsed(lambda: (app.open(), app.wait(loaded))))
             start = app.js("return " + all_from)
-            go_all = "document.querySelector('[aria-label=\"Reset to All History\"]').click()"
+            go_all = """
+                const legacy = document.querySelector('[aria-label="Reset to All History"]');
+                if (legacy) legacy.click();
+                else {
+                    document.querySelector('.range-trigger').click();
+                    [...document.querySelectorAll('.range-presets button')]
+                        .find(button => button.textContent === 'All History').click();
+                }
+            """
             all_condition = f"{loaded} && {all_from} < {start - DAY}"
             results["open All History"].append(app.measure(go_all, all_condition))
             results["search tree"].append(app.measure("""
@@ -221,7 +229,7 @@ def desktop_timings(app, phase):
                 Array.from(document.querySelectorAll('.range-presets button'))
                   .find(button => button.textContent === 'Last 5 Minutes').click();
             """)
-            app.wait(loaded + f" && {all_from} >= {start}")
+            app.wait(loaded + f" && {all_from} >= {min(start, int(time.time()) - 300)}")
             current = app.js("return " + all_from)
             results["automatic recent refresh"].append(app.measure("", loaded + f" && {all_from} > {current}"))
             if phase == "writer":

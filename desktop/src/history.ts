@@ -37,8 +37,9 @@ export type History = {
   interfaceTotals: ByteCounts | null;
   bucketSeconds: number;
   buckets: Bucket[];
+  calendar: Bucket[];
 };
-export type HistoryRequest = { path: string | null; period: Period | null; target: Target };
+export type HistoryRequest = { path: string | null; period: Period | null; target: Target; calendar: Period[] };
 export type ReadError = { kind: "missing"; path: string } | { kind: "read"; message: string };
 
 export const ALL: Target = { kind: "all" };

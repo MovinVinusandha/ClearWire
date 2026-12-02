@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readError, readHistory, type History, type Period, type ReadError, type Target } from "./history";
 
 export type TrafficRange = { seconds: number } | { period: Period | null };
-export type TrafficRequest = { range: TrafficRange; target: Target };
+export type TrafficRequest = { range: TrafficRange; target: Target; calendar: Period[] };
 type Outcome = { data: History } | { error: ReadError };
 
 export const defaultWindowSeconds = 5 * 60;
@@ -40,7 +40,7 @@ export function useTraffic(request: TrafficRequest) {
       if (!active) return;
 
       const period = "seconds" in range ? recentPeriod(range.seconds) : range.period;
-      const read = readHistory({ path: null, period, target: request.target }).then(
+      const read = readHistory({ path: null, period, target: request.target, calendar: request.calendar }).then(
         (data): Outcome => ({ data }),
         (error: unknown): Outcome => ({ error: readError(error) }),
       );
@@ -71,7 +71,11 @@ export function useTraffic(request: TrafficRequest) {
   const error = outcome && "error" in outcome ? outcome.error : undefined;
   const previous = !outcome || (error && lastData?.request === request) ? lastData : undefined;
   return {
-    history: history ?? (previous?.request.target === request.target ? previous.data : undefined),
+    history: history ?? (previous?.request.range === request.range &&
+      previous.request.target === request.target ? previous.data : undefined),
+    calendar: history?.calendar ?? (lastData && lastData.request.calendar[0] === request.calendar[0] &&
+      lastData.request.calendar.length <= request.calendar.length &&
+      lastData.request.target === request.target ? lastData.data.calendar : undefined),
     shown: history ?? previous?.data,
     error,
     pending: !outcome,

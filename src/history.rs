@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{named_params, params, Connection, OpenFlags, OptionalExtension};
 
 mod retention;
 pub use retention::{preview_retention, set_retention, storage, Expiry, Storage};
@@ -281,6 +281,7 @@ pub struct Snapshot {
     pub destinations: Vec<Destination>,
     pub interfaces: Vec<String>,
     pub interface_totals: Option<Bytes>,
+    pub calendar: Vec<Bucket>,
     pub bucket_seconds: i64,
     pub buckets: Vec<Bucket>,
 }
@@ -351,6 +352,11 @@ impl AppColumns {
             "remote"
         };
         Ok(Self { identity, endpoint })
+    }
+
+    fn selection_filter(&self) -> String {
+        let Self { identity, endpoint } = self;
+        format!("(:filter = 0 OR ({identity}) IS :app) AND (:filter < 2 OR ({endpoint}) = :remote)")
     }
 }
 
@@ -506,7 +512,69 @@ fn interface_totals(
     .optional()
 }
 
+// Each SELECT can seek to its interval and aggregate without a temporary GROUP BY
+// for the samples. The compound query returns at most one row per interval.
+fn calendar_buckets(
+    db: &Connection,
+    intervals: &[Range],
+    interface: Option<&str>,
+    app_filter: i64,
+    app: Option<&str>,
+    remote: Option<&str>,
+    columns: &AppColumns,
+) -> Result<Vec<Bucket>> {
+    let source = if interface.is_some() {
+        "interface_usage WHERE interface = ?1".to_owned()
+    } else {
+        format!("app_usage WHERE {}", columns.selection_filter())
+    };
+    let sql = intervals
+        .iter()
+        .map(|range| {
+            let Range { from, to } = range;
+            format!(
+                "SELECT {from}, SUM(received), SUM(sent) FROM {source}
+                 AND sampled_at >= {from} AND sampled_at < {to} HAVING COUNT(*) > 0"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    let mut statement = db.prepare(&sql)?;
+    let rows = match interface {
+        Some(name) => statement.query([name])?,
+        None => statement
+            .query(named_params! {":filter": app_filter, ":app": app, ":remote": remote})?,
+    };
+    Ok(rows.mapped(read_bucket).collect::<rusqlite::Result<_>>()?)
+}
+
+fn read_bucket(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
+    Ok(Bucket {
+        from: row.get(0)?,
+        bytes: Bytes {
+            received: row.get(1)?,
+            sent: row.get(2)?,
+        },
+    })
+}
+
 pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> Result<Snapshot> {
+    browse_with_calendar(path, period, selection, &[])
+}
+
+pub fn browse_with_calendar(
+    path: &Path,
+    period: Option<Range>,
+    selection: Selection<'_>,
+    intervals: &[Range],
+) -> Result<Snapshot> {
+    if intervals.len() > 31 || intervals.windows(2).any(|pair| pair[0].to != pair[1].from) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected up to 31 consecutive calendar intervals",
+        )
+        .into());
+    }
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     // Keep the bounds, tree and graph on the same committed version during recording.
     let view = db.transaction()?;
@@ -543,36 +611,44 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             destinations: Vec::new(),
             interfaces,
             interface_totals: None,
+            calendar: Vec::new(),
             bucket_seconds: 1,
             buckets: Vec::new(),
         });
     };
     let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
     let columns = AppColumns::read(&view)?;
-    let destinations = if period.is_none() {
-        let (destinations, buckets) =
-            full_app_history(&view, range, bucket_seconds, selection, &columns)?;
-        if !matches!(selection, Selection::Interface(_)) {
-            return Ok(Snapshot {
-                bounds,
-                period: Some(range),
-                destinations,
-                interfaces,
-                interface_totals: None,
-                bucket_seconds,
-                buckets,
-            });
-        }
-        destinations
-    } else {
-        application_totals(&view, range, &columns)?
-    };
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
         Selection::All => (None, 0, None, None),
         Selection::App(app) => (None, 1, app, None),
         Selection::Endpoint(app, remote) => (None, 2, app, Some(remote)),
     };
+    let calendar = if intervals.is_empty() {
+        Vec::new()
+    } else {
+        calendar_buckets(&view, intervals, interface, filter, app, remote, &columns)?
+    };
+    let destinations =
+        if bounds.is_some_and(|bounds| range.from <= bounds.from && range.to >= bounds.to) {
+            let (destinations, buckets) =
+                full_app_history(&view, range, bucket_seconds, selection, &columns)?;
+            if !matches!(selection, Selection::Interface(_)) {
+                return Ok(Snapshot {
+                    bounds,
+                    period: Some(range),
+                    destinations,
+                    interfaces,
+                    interface_totals: None,
+                    calendar,
+                    bucket_seconds,
+                    buckets,
+                });
+            }
+            destinations
+        } else {
+            application_totals(&view, range, &columns)?
+        };
     let mut statement;
     let (rows, interface_totals) = if let Some(name) = interface {
         statement = view.prepare(
@@ -586,43 +662,29 @@ pub fn browse(path: &Path, period: Option<Range>, selection: Selection<'_>) -> R
             interface_totals(&view, range.from, range.to, name)?,
         )
     } else {
-        let AppColumns { identity, endpoint } = columns;
         statement = view.prepare(&format!(
-            "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
+            "SELECT :from + (sampled_at - :from) / :seconds * :seconds AS bucket, SUM(received), SUM(sent)
              FROM app_usage
-             WHERE sampled_at >= ?1 AND sampled_at < ?2
-               AND (?4 = 0 OR ({identity}) IS ?5) AND (?4 < 2 OR ({endpoint}) = ?6)
-             GROUP BY bucket ORDER BY bucket"
+             WHERE sampled_at >= :from AND sampled_at < :to AND {}
+             GROUP BY bucket ORDER BY bucket",
+            columns.selection_filter()
         ))?;
         (
-            statement.query(params![
-                range.from,
-                range.to,
-                bucket_seconds,
-                filter,
-                app,
-                remote
-            ])?,
+            statement.query(named_params! {
+                ":from": range.from, ":to": range.to, ":seconds": bucket_seconds,
+                ":filter": filter, ":app": app, ":remote": remote,
+            })?,
             None,
         )
     };
-    let buckets = rows
-        .mapped(|row| {
-            Ok(Bucket {
-                from: row.get(0)?,
-                bytes: Bytes {
-                    received: row.get(1)?,
-                    sent: row.get(2)?,
-                },
-            })
-        })
-        .collect::<rusqlite::Result<_>>()?;
+    let buckets = rows.mapped(read_bucket).collect::<rusqlite::Result<_>>()?;
     Ok(Snapshot {
         bounds,
         period: Some(range),
         destinations,
         interfaces,
         interface_totals,
+        calendar,
         bucket_seconds,
         buckets,
     })
@@ -696,6 +758,112 @@ pub fn default_path() -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn calendar_buckets_reconcile_with_detail_and_cli_at_a_five_minute_boundary() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-calendar-{}-{nonce}.sqlite3",
+            std::process::id()
+        ));
+        let remote = "192.0.2.10:443";
+        let result = (|| -> Result<()> {
+            let mut recorder = Recorder::open(&path)?;
+            for (time, executable, transport, received, sent) in [
+                (599, "/opt/alpha", Transport::Tcp, Some(19), Some(41)),
+                (600, "/opt/alpha", Transport::Tcp, Some(300), Some(70)),
+                (601, "/opt/alpha", Transport::Tcp, Some(700), Some(53)),
+                (601, "/opt/beta", Transport::Tcp, Some(79), Some(93)),
+                (601, "/opt/alpha", Transport::Udp, Some(17), None),
+                (1200, "/opt/alpha", Transport::Tcp, Some(0), None),
+            ] {
+                recorder.write(
+                    time,
+                    [AppDelta {
+                        app: Some("test-client"),
+                        executable: Some(executable),
+                        remote: remote.parse()?,
+                        transport,
+                        bytes: Bytes { received, sent },
+                    }]
+                    .into_iter(),
+                    [
+                        (
+                            "test0",
+                            Bytes {
+                                received: Some(61),
+                                sent: Some(73),
+                            },
+                        ),
+                        (
+                            "test1",
+                            Bytes {
+                                received: Some(7),
+                                sent: Some(11),
+                            },
+                        ),
+                    ]
+                    .into_iter(),
+                )?;
+            }
+            let intervals =
+                [300, 600, 900, 1200].map(|start| Range::new(start, start + 300).unwrap());
+            let detail = intervals[1];
+            let selection = Selection::Endpoint(Some("exe:/opt/alpha"), remote);
+            let snapshot = browse_with_calendar(&path, Some(detail), selection, &intervals)?;
+            let counts = |buckets: &[Bucket]| {
+                buckets
+                    .iter()
+                    .map(|bucket| (bucket.from, bucket.bytes.received, bucket.bytes.sent))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                counts(&snapshot.calendar),
+                [
+                    (300, Some(19), Some(41)),
+                    (600, Some(1000), Some(123)),
+                    (1200, Some(0), None),
+                ]
+            );
+            assert_eq!(
+                snapshot
+                    .buckets
+                    .iter()
+                    .filter_map(|row| row.bytes.received)
+                    .sum::<u64>(),
+                1000
+            );
+            assert_eq!(
+                snapshot
+                    .buckets
+                    .iter()
+                    .filter_map(|row| row.bytes.sent)
+                    .sum::<u64>(),
+                123
+            );
+            let mut output = Vec::new();
+            write_history(&path, detail.from(), detail.to(), None, &mut output)?;
+            assert!(String::from_utf8(output)?
+                .contains("test-client [/opt/alpha]\t192.0.2.10:443\t1000\t123\n"));
+            let selected = browse_with_calendar(
+                &path,
+                Some(detail),
+                Selection::Interface("test0"),
+                &intervals,
+            )?;
+            assert_eq!(
+                counts(&selected.calendar),
+                [
+                    (300, Some(61), Some(73)),
+                    (600, Some(244), Some(292)),
+                    (1200, Some(61), Some(73)),
+                ]
+            );
+            Ok(())
+        })();
+        std::fs::remove_file(path)?;
+        result
+    }
 
     #[test]
     fn browses_interface_only_history_with_cli_byte_semantics() -> Result<()> {

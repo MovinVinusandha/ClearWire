@@ -89,6 +89,7 @@ struct History {
     interface_totals: Option<ByteCounts>,
     bucket_seconds: i64,
     buckets: Vec<Bucket>,
+    calendar: Vec<Bucket>,
 }
 
 #[derive(Serialize)]
@@ -112,10 +113,11 @@ async fn read_history(
     path: Option<PathBuf>,
     period: Option<Period>,
     target: Target,
+    calendar: Option<Vec<Period>>,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
         let include_locations = !matches!(target, Target::Interface { .. });
-        let mut history = read(path, period, target)?;
+        let mut history = read(path, period, target, calendar.unwrap_or_default())?;
         if include_locations {
             let data_dir = app.path().app_data_dir().ok();
             let database = geolocation::database(data_dir.as_deref(), false);
@@ -153,6 +155,7 @@ fn read(
     path: Option<PathBuf>,
     period: Option<Period>,
     target: Target,
+    calendar: Vec<Period>,
 ) -> Result<History, ReadError> {
     let path = match path {
         Some(path) => path,
@@ -177,7 +180,13 @@ fn read(
         Target::Endpoint { app, remote } => Selection::Endpoint(app.as_deref(), remote),
         Target::Interface { name } => Selection::Interface(name),
     };
-    let snapshot = history::browse(&path, period, selection).map_err(ReadError::from_error)?;
+    let calendar = calendar
+        .into_iter()
+        .map(|period| Range::new(period.from, period.to))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ReadError::from_error)?;
+    let snapshot = history::browse_with_calendar(&path, period, selection, &calendar)
+        .map_err(ReadError::from_error)?;
     const MAX_UTC: i64 = 253_402_300_799; // 9999-12-31 23:59:59 UTC
     if [snapshot.bounds, snapshot.period]
         .into_iter()
@@ -209,15 +218,19 @@ fn read(
             })
             .collect(),
         bucket_seconds: snapshot.bucket_seconds,
-        buckets: snapshot
-            .buckets
-            .into_iter()
-            .map(|row| Bucket {
-                from: row.from,
-                bytes: row.bytes.into(),
-            })
-            .collect(),
+        buckets: serialize_buckets(snapshot.buckets),
+        calendar: serialize_buckets(snapshot.calendar),
     })
+}
+
+fn serialize_buckets(buckets: Vec<history::Bucket>) -> Vec<Bucket> {
+    buckets
+        .into_iter()
+        .map(|row| Bucket {
+            from: row.from,
+            bytes: row.bytes.into(),
+        })
+        .collect()
 }
 
 #[tauri::command]

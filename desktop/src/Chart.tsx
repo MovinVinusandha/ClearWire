@@ -46,13 +46,6 @@ function slotRate(slot: Slot, key: keyof typeof directionLabel) {
   return bandwidthRate(slot.bucket?.[key] ?? null, slot.to - slot.from);
 }
 
-function findPeak(slots: Slot[]) {
-  const peaks = slots.map((slot) => Math.max(...directions.map((key) => slotRate(slot, key) ?? 0)));
-  const peak = Math.max(...peaks);
-  const peakIndex = slots.findIndex((slot, index) => slot.bucket && peaks[index] === peak);
-  return { peak, peakIndex: Math.max(0, peakIndex) };
-}
-
 function rateScale(values: (number | null)[], ceiling: number) {
   const positive = values.filter((value): value is number => value !== null && value > 0).sort((a, b) => a - b);
   const typical = positive[Math.floor(positive.length / 2)] ?? ceiling;
@@ -63,49 +56,6 @@ function rateScale(values: (number | null)[], ceiling: number) {
     height: (value: number) => logarithmic ? Math.log1p(value / typical) / top : value / ceiling,
     tick: (fraction: number) => logarithmic ? typical * Math.expm1(fraction * top) : fraction * ceiling,
   };
-}
-
-export function Overview({ period, seconds, buckets, onZoom }: Props) {
-  const slots = getSlots(period, seconds, buckets);
-  const { peak, peakIndex } = findPeak(slots);
-  const radius = Math.min(8, Math.floor(slots.length / 4));
-  const zoom = { from: slots[Math.max(0, peakIndex - radius)].from,
-    to: slots[Math.min(slots.length - 1, peakIndex + radius)].to };
-  const duration = period.to - period.from;
-  const stride = Math.ceil(slots.length / 28);
-  // Keep the strongest recorded rate in each direction when buckets share a narrow column.
-  const columns = Array.from({ length: Math.ceil(slots.length / stride) }, (_, index) => {
-    const group = slots.slice(index * stride, (index + 1) * stride);
-    function maximum(key: keyof typeof directionLabel) {
-      const values = group.map((slot) => slotRate(slot, key)).filter((value) => value !== null);
-      return values.length ? Math.max(...values) : null;
-    }
-    return { from: group[0].from, to: group[group.length - 1].to, sent: maximum("sent"), received: maximum("received") };
-  });
-  const scales = directions.map((key) => {
-    const values = columns.map((column) => column[key]);
-    return rateScale(values, Math.max(...values.map((value) => value ?? 0)) || 1);
-  });
-  const canZoom = peak > 0 && zoom.to - zoom.from < duration;
-  return (
-    <button type="button" className="overview" aria-label="Zoom to Peak Traffic"
-      title="Zoom to Peak Traffic. Bars show peak recorded rates on a separate scale for each direction."
-      aria-disabled={!canZoom} tabIndex={canZoom ? undefined : -1}
-      onClick={() => { if (canZoom) onZoom(zoom); }}>
-      <span className="overview-plot" aria-hidden="true">
-        {columns.map((column) => (
-          <span key={column.from} className={`overview-slot${column.sent === null && column.received === null ? " gap" : ""}`}
-            style={{ left: percent((column.from - period.from) / duration), width: percent((column.to - column.from) / duration) }}>
-            {directions.map((key, index) => {
-              const value = column[key];
-              return value === null ? null : <span className={key} key={key}
-                style={{ height: percent(scales[index].height(value) / 2) }} />;
-            })}
-          </span>
-        ))}
-      </span>
-    </button>
-  );
 }
 
 type Point = { x: number; y: number };

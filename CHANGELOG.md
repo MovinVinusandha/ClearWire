@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replaced the sidebar peak-rate overview with a local calendar usage chart. Sent and received totals cover the displayed Hour, Day, Week, Month, or Year. Inspect exact bytes by pointer or keyboard, and select a column to open that interval in Graph or Map and Summary. The existing bottom row now navigates calendar periods and changes scale, and its middle button offers calendar, rolling, and custom ranges.
+
 - Added collapsible Active Period and Top Applications sections in Summary and made empty overview columns visible without hovering.
 
 - Added a separate Settings window for Appearance, Device Location, and History Storage. System appearance is the default. Light and Dark choices apply to both windows immediately and persist across restarts.

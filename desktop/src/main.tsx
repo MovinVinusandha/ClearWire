@@ -1,11 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WindowClose } from "./WindowClose";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
-import { Chart, Overview, type ChartMode } from "./Chart";
+import { Chart, type ChartMode } from "./Chart";
+import { CalendarUsage } from "./CalendarUsage";
+import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeriod, scaleName,
+  type CalendarScale } from "./calendar";
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
   ALL, appName, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
@@ -87,9 +90,10 @@ function RangeButton({ label, icon, unavailable, onClick }: {
   );
 }
 
-function RangeControls({ period, bounds, range, onChange, pending }: {
-  period: Period | null; bounds: Period | null; range: TrafficRange;
-  onChange: (range: TrafficRange) => void; pending: boolean;
+function RangeControls({ period, scale, parent, current, centerRange, onChange, onChoose, pending }: {
+  period: Period | null; scale: CalendarScale; parent: Period; current: number;
+  centerRange: TrafficRange | null; onChange: (range: TrafficRange) => void;
+  onChoose: (scale: CalendarScale, time?: number) => void; pending: boolean;
 }) {
   const [error, setError] = useState("");
   const [invalidField, setInvalidField] = useState("");
@@ -97,10 +101,11 @@ function RangeControls({ period, bounds, range, onChange, pending }: {
   const toInput = useRef<HTMLInputElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const isAllHistory = "period" in range && range.period === null;
-  const rangeLabel = "seconds" in range
-    ? recentRanges.find(({ seconds }) => seconds === range.seconds)?.label ?? "Selected Range"
-    : isAllHistory ? "All History" : "Selected Range";
+  const isCurrent = parent.from === current;
+  const label = calendarLabel(scale, parent, current);
+  const scaleIndex = calendarScales.indexOf(scale);
+  const finer = calendarScales[scaleIndex - 1];
+  const coarser = calendarScales[scaleIndex + 1];
 
   function resetFields() {
     const dates = period ?? recentPeriod(defaultWindowSeconds);
@@ -133,30 +138,30 @@ function RangeControls({ period, bounds, range, onChange, pending }: {
     }
   }
 
+  function chooseScale(next: CalendarScale) {
+    onChoose(next, isCurrent ? undefined : parent.from);
+  }
+
   const dates = period ?? recentPeriod(defaultWindowSeconds);
-  const extent = historyExtent(dates, bounds);
-  const duration = dates.to - dates.from;
-  const fullDuration = extent.to - extent.from;
-  const setPeriod = (period: Period) => onChange({ period });
 
   return (
-    <div className="range-controls">
-      <RangeButton label="Previous Time Window" icon="left" unavailable={!period || dates.from <= extent.from}
-        onClick={() => setPeriod(fitPeriod(extent, duration, dates.from - duration))} />
-      <RangeButton label="Zoom Out" icon="minus" unavailable={!period || duration >= fullDuration}
-        onClick={() => setPeriod(zoomPeriod(dates, extent, Math.min(fullDuration, duration * 2)))} />
+    <div className="range-controls" role="group" aria-label="Calendar period">
+      <RangeButton label="Previous Period" icon="left" unavailable={calendarStart(scale, parent.from - 1) < 0}
+        onClick={() => onChoose(scale, parent.from - 1)} />
+      <RangeButton label={coarser ? `Zoom Out to ${scaleName(coarser)}` : "Zoom Out"}
+        icon="minus" unavailable={!coarser} onClick={() => chooseScale(coarser)} />
       <button type="button" className="range-trigger" ref={trigger}
-        popoverTarget="time-range" aria-haspopup="dialog" title="Set Time Range">
+        popoverTarget="time-range" aria-haspopup="dialog" title={label}>
         <Icon name="calendar" />
-        <span>{rangeLabel}</span>
+        <span>{label}</span>
         <Icon name="down" />
       </button>
-      <RangeButton label="Zoom In" icon="plus" unavailable={!period || duration <= 1}
-        onClick={() => setPeriod(zoomPeriod(dates, extent, Math.floor(duration / 2)))} />
-      <RangeButton label="Next Time Window" icon="right" unavailable={!period || dates.to >= extent.to}
-        onClick={() => setPeriod(fitPeriod(extent, duration, dates.from + duration))} />
-      <RangeButton label="Reset to All History" icon="reset" unavailable={!bounds || isAllHistory}
-        onClick={() => onChange({ period: null })} />
+      <RangeButton label={finer ? `Zoom In to ${scaleName(finer)}` : "Zoom In"}
+        icon="plus" unavailable={!finer} onClick={() => chooseScale(finer)} />
+      <RangeButton label="Next Period" icon="right" unavailable={isCurrent}
+        onClick={() => onChoose(scale, parent.to)} />
+      <RangeButton label="Return to Current Period" icon="reset" unavailable={isCurrent && centerRange === null}
+        onClick={() => onChoose(scale)} />
       <div className="range-popover" id="time-range" popover="auto" ref={popover}
         role="dialog" aria-labelledby="range-title"
         onToggle={(event) => { if (event.newState === "open") resetFields(); }}>
@@ -167,11 +172,25 @@ function RangeControls({ period, bounds, range, onChange, pending }: {
             <Icon name="close" />
           </button>
         </header>
-        <div className="range-presets" role="group" aria-label="Time range presets">
-          {recentRanges.map(({ seconds, label }) => (
-            <button key={seconds} type="button" onClick={() => choose({ seconds })}>{label}</button>
+        <h3 className="range-presets-heading" id="calendar-scale-heading">Calendar Scale</h3>
+        <div className="range-presets" role="group" aria-labelledby="calendar-scale-heading">
+          {calendarScales.map((option) => (
+            <button key={option} type="button" aria-pressed={option === scale} onClick={() => {
+              popover.current?.hidePopover();
+              trigger.current?.focus();
+              chooseScale(option);
+            }}>{scaleName(option)}</button>
           ))}
-          <button type="button" onClick={() => choose({ period: null })}>All History</button>
+        </div>
+        <h3 className="range-presets-heading" id="graph-range-heading">Graph &amp; Map Range</h3>
+        <div className="range-presets" role="group" aria-labelledby="graph-range-heading">
+          {recentRanges.map(({ seconds, label }) => (
+            <button key={seconds} type="button" aria-pressed={centerRange !== null &&
+              "seconds" in centerRange && centerRange.seconds === seconds}
+              onClick={() => choose({ seconds })}>{label}</button>
+          ))}
+          <button type="button" aria-pressed={centerRange !== null && "period" in centerRange && centerRange.period === null}
+            onClick={() => choose({ period: null })}>All History</button>
         </div>
         <form className="range-form" onSubmit={apply} noValidate>
           <fieldset className="range-fields">
@@ -297,9 +316,27 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
 }
 
 function App() {
-  const [request, setRequest] = useState<TrafficRequest>({
-    range: { seconds: defaultWindowSeconds }, target: ALL,
+  const [target, setTarget] = useState<Target>(ALL);
+  const [centerRange, setCenterRange] = useState<TrafficRange | null>(null);
+  const [calendar, setCalendar] = useState<{ scale: CalendarScale; anchor: number | null }>({
+    scale: "hour", anchor: null,
   });
+  const clock = () => Math.floor(Date.now() / 1000);
+  const [now, setNow] = useState(clock);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(clock()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const currentStart = calendarStart(calendar.scale, now);
+  const parentStart = calendar.anchor ?? currentStart;
+  const columns = useMemo(() => calendarColumns(calendar.scale, parentStart), [calendar.scale, parentStart]);
+  const parent = useMemo(() => ({ from: parentStart, to: columns[columns.length - 1].to }), [parentStart, columns]);
+  const startedCount = columns.filter((column) => column.from <= now).length;
+  const startedColumns = useMemo(() => columns.slice(0, startedCount), [columns, startedCount]);
+  const range = useMemo(() => centerRange ?? { period: parent }, [centerRange, parent]);
+  const request = useMemo<TrafficRequest>(() => ({
+    range, target, calendar: startedColumns,
+  }), [range, target, startedColumns]);
   const [expanded, setExpanded] = useState(() => new Set(["all", "interfaces"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [view, setView] = useState<"graph" | "map">("graph");
@@ -322,11 +359,11 @@ function App() {
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
-  const { history, error, pending, shown } = useTraffic(request);
+  const { history, calendar: calendarData, error, pending, shown } = useTraffic(request);
   const selection = refreshTarget(request.target, shown);
   const mapAvailable = selection.kind !== "interface";
   const showMap = view === "map" && mapAvailable;
-  const rangePeriod = shown?.period ?? ("period" in request.range ? request.range.period : null);
+  const rangePeriod = history?.period ?? ("period" in request.range ? request.range.period : shown?.period ?? null);
   const rangeBounds = shown?.bounds ?? null;
 
   function select(target: Target, reveal = false) {
@@ -344,15 +381,37 @@ function App() {
     if (targetKey(selection) === targetKey(target)) return;
     const context = target.kind === "endpoint" ? ` for ${appName(target)}` : "";
     setSelectionAnnouncement(`Selected ${targetName(target)}${context}.`);
-    setRequest((previous) => ({ ...previous, target }));
+    setTarget(target);
   }
 
   function changeRange(range: TrafficRange) {
-    setRequest((previous) => ({ ...previous, range }));
+    setCenterRange(range);
+    // A chart drill-down pins its parent across a rollover. Other center
+    // ranges leave an already historical parent in place.
+    if (calendar.anchor === currentStart) setCalendar({ scale: calendar.scale, anchor: null });
   }
 
   function changePeriod(period: Period) {
     changeRange({ period });
+  }
+
+  function chooseCalendar(scale: CalendarScale, time?: number) {
+    const current = calendarStart(scale, now);
+    const from = time === undefined ? current : calendarStart(scale, time);
+    if (from < 0) return;
+    setCalendar({ scale, anchor: from >= current ? null : from });
+    setCenterRange(null);
+  }
+
+  const detailPeriod = centerRange && "period" in centerRange ? centerRange.period : null;
+  function chooseColumn(period: Period) {
+    if (samePeriod(detailPeriod, period)) {
+      setCenterRange(null);
+      if (calendar.anchor === currentStart) setCalendar({ scale: calendar.scale, anchor: null });
+    } else {
+      setCalendar({ scale: calendar.scale, anchor: parentStart });
+      setCenterRange({ period });
+    }
   }
 
   const selectedDestinations = destinationsFor(history?.destinations ?? [], selection);
@@ -408,21 +467,11 @@ function App() {
           )}
           footer={(
             <footer className="source-footer">
-              <div className="source-totals" aria-label="Selected traffic totals" role="group">
-                {directions.map((key) => (
-                  <span className={`series ${key}`} key={key}>
-                    <Icon name={key} /><span className="footer-direction">{directionLabel[key]} </span>
-                    {history ? readableBytes(currentTotals[key]) : "—"}
-                  </span>
-                ))}
-              </div>
-              {history?.period && (
-                <Overview period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
-                  onZoom={changePeriod} />
-              )}
+              <CalendarUsage scale={calendar.scale} now={now} columns={columns}
+                data={calendarData} detail={detailPeriod} onDetail={chooseColumn} />
               {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
-              <RangeControls period={rangePeriod} bounds={rangeBounds} range={request.range}
-                pending={pending} onChange={changeRange} />
+              <RangeControls period={rangePeriod} scale={calendar.scale} parent={parent} current={currentStart}
+                centerRange={centerRange} pending={pending} onChange={changeRange} onChoose={chooseCalendar} />
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {

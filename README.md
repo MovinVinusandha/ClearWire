@@ -18,7 +18,7 @@ traffic-monitor --help
 
 ### Record with the installed preview
 
-Recording and login startup are opt-in. The desktop opens the unified timeline on the past five minutes. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
+Recording and login startup are opt-in. The desktop opens the timeline on the current local clock hour. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
 
 Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
 
@@ -107,7 +107,7 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 ./desktop/src-tauri/target/release/traffic-monitor-desktop
 ```
 
-The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
+The window opens the [default recorder database](#record-and-query-local-usage) read-only and opens at **This Hour** on the local clock. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
 
 The tree, graph, map, and Summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates.
 
@@ -117,11 +117,17 @@ Traffic from a verified executable path stays grouped across process restarts. S
 
 Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` is the primary endpoint label. Ambiguous or missing matches use the raw endpoint. Local aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
 
-The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** in the sidebar, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
+#### Browse calendar usage and bandwidth
 
-Tab to the bucket readout before the stepper buttons to read its UTC timestamp, rates, and exact bytes. Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike.
+The usage chart at the bottom of the sidebar shows the selected application's, endpoint's, or interface's recorded bytes for the full calendar period. The pink Sent and blue Received columns share one linear byte scale. The totals use decimal B, KB, MB, and GB. All observed application traffic is its own selection.
 
-The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. For application traffic, **Total Bandwidth** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
+**This Hour** divides the current clock hour into five-minute intervals. The calendar picker also offers Day (local hours), Week (Monday through Sunday), Month (calendar dates), and Year (calendar months). The chart uses local calendar boundaries, including daylight-saving changes, and looks up exact UTC intervals including Start and excluding End. Use the arrows in the bottom row to browse one calendar period at a time. Use **−** to choose a broader scale, **+** to choose a finer scale, or the middle button to pick a scale directly. **Return to Current Period** resumes following the clock.
+
+Hover or Tab to a column to read its local interval and exact bytes. Use Left, Right, Home, and End to move between columns. Click or press Enter to open a column in Graph or Map and Summary. Activate the selected column again to restore its parent period. The sidebar keeps the parent period and its totals visible while you inspect a column. A future interval is muted, a past interval without samples shows **No recorded data**, and a direction without a measurement shows **Unavailable**. Idle periods and gaps in recording can look alike.
+
+The center graph shows bandwidth rates. Use **Time Zoom**, drag across the graph, or open the bottom row’s middle button for rolling presets or an exact UTC range. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. An exact range or graph zoom remains in place during automatic refresh. Choosing a calendar period sets a new range for Graph or Map and Summary.
+
+Choose **Area** or **Stacked Bar** in the graph toolbar. Hover the graph or use **Previous Bucket** and **Next Bucket** beside its readout for timestamps, rates, and exact bytes. Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. A hatched bucket has no stored delta for the selection. **Total Bandwidth** reports the center interval's sent and received bytes. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
 
 An interface’s **Total Bandwidth** matches `history --interface NAME` for the same interval. Each interface has its own counters. A transfer over a VPN can appear in both the tunnel and the underlying device's history.
 
