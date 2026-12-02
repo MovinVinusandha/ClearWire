@@ -18,7 +18,7 @@ traffic-monitor --help
 
 ### Record with the installed preview
 
-Recording and login startup are opt-in. The desktop shows the compact recorder status and opens the unified timeline on the past five minutes. Close and reopen the window while recording to return to the same on-disk history.
+Recording and login startup are opt-in. The desktop opens the unified timeline on the past five minutes. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
 
 Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
 
@@ -109,13 +109,13 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 
 The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
 
-The tree, graph, map, and Summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded traffic timestamp.
+The tree, graph, map, and Summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates.
 
 Select an application in the tree, then expand it to select an endpoint. The tree, rankings, graph, and Summary use the same selection and time range. The arrow keys move and expand branches, and Enter or Space selects the focused row. Open **Interfaces** to select a recorded interface by name, including one that has since disconnected.
 
-Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed desktop entry that launches the executable directly can supply its display name and icon. The timeline falls back to the recorded Linux process name and a generic icon when that match is uncertain. The tree shows the verified executable path when available. Search by display name, recorded process name, destination label or raw endpoint.
+Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed desktop entry that launches the executable directly can supply its display name and icon. The timeline falls back to the recorded Linux process name and a generic icon when that match is uncertain. Executable paths are available in CLI history. Search by display name, recorded process name, destination label or raw endpoint.
 
-Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` appears alongside the raw endpoint. Local aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
+Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` is the primary endpoint label. Ambiguous or missing matches use the raw endpoint. Local aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
 
 The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** in the sidebar, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
 
@@ -131,7 +131,7 @@ Select an application or endpoint, choose a time range, and open **Map** at the 
 
 The map fills the middle pane. Use **−** and **+** in the bottom-right corner to zoom. Two-finger scrolling and pinching on the touchpad zoom around the pointer. Drag or use the arrow keys to pan, and use the keyboard **+** and **−** when the map has focus. Without a device location, the map fits the available destinations. With a saved location, it opens centered and zoomed around the device estimate. Use **Home** or **Center on Device** to return to that view. **Fit Destinations** shows all plotted locations. Background refresh preserves manual pan and zoom. Click a marker or select a place under **Destinations** in the left toolbar to inspect full IP, port, protocol, IPv6 scope, application and sent and received bytes. Private, shared, loopback, link-local, and unresolved endpoints remain in the traffic tree and totals.
 
-Opening Map makes no external requests. To estimate your device location, open **Device Location** and choose **Detect my location**. This action contacts ipify for your public IP and looks up the returned address in the local database. If the first request fails or the returned address has no local match, detection tries ipify’s IPv4 endpoint. Recorded destination addresses are looked up only in the local database. You can also enter a public IPv4 or IPv6 address with **Use IP**, or enter coordinates directly. Traffic Monitor saves only the coordinates for the laptop marker. If detection fails, destinations remain available and any saved location stays in place. Lines connect the approximate origin to mapped destinations in the selected time range. If you see the laptop but no lines, choose **All observed application traffic** and a wider time range. A VPN or proxy can affect the detected location. [ipify endpoint documentation](https://www.ipify.org/).
+Opening Traffic, Map, or Settings makes no external location requests. To estimate your device location, open **Settings → Device Location** and choose **Detect my location**. This action contacts ipify for your public IP and looks up the returned address in the local database. If the first request fails or the returned address has no local match, detection tries ipify’s IPv4 endpoint. Recorded destination addresses are looked up only in the local database. You can also enter a public IPv4 or IPv6 address with **Use IP**, or enter coordinates directly. Traffic Monitor saves only the coordinates for the laptop marker. If detection fails, destinations remain available and any saved location stays in place. Lines connect the approximate origin to mapped destinations in the selected time range. If you see the laptop but no lines, choose **All observed application traffic** and a wider time range. A VPN or proxy can affect the detected location. [ipify endpoint documentation](https://www.ipify.org/).
 
 #### Install a local geolocation database
 
@@ -174,7 +174,7 @@ Apply the custom UTC range **2026-12-01 12:00:00** to **2026-12-01 12:00:12**. T
     --from 1796126400 --to 1796126412
 ```
 
-For the European visual fixture, run the same commands with `python3 scripts/destination-map-fixture.py --europe "$work"` in a fresh temporary directory. Apply the same UTC range, select **atlas-demo**, and enter **46.9 latitude, 2.4 longitude** under **Device Location → Enter Coordinates**. To test the local IP lookup, use the synthetic address **192.0.2.10** in the same menu. The fixture uses documentation addresses and a tiny synthetic city database. Its positions and traffic exist for visual testing.
+For the European visual fixture, run the same commands with `python3 scripts/destination-map-fixture.py --europe "$work"` in a fresh temporary directory. Apply the same UTC range, select **atlas-demo**, and enter **46.9 latitude, 2.4 longitude** under **Device Location → Enter Coordinates**. To test the local IP lookup, use the synthetic address **192.0.2.10** in the same Settings section. The fixture uses documentation addresses and a tiny synthetic city database. Its positions and traffic exist for visual testing.
 
 With `tauri-driver` and the matching `WebKitWebDriver` installed, run the offline request check in a graphical session. It uses a temporary profile and a synthetic detection response.
 
@@ -233,7 +233,7 @@ The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XD
 
 ### History storage and retention
 
-Open **History Storage** next to the recorder status in Traffic. It shows the current policy and the combined size of the database and any SQLite write-ahead log, shared-memory or rollback journal files. The dialog shows the exact byte count.
+Open **Settings → History Storage** from the sliders button above Search. It shows the current policy and the combined size of the database and any SQLite write-ahead log, shared-memory or rollback journal files. **Manage Retention** shows the exact byte count and previews which samples a shorter policy would remove.
 
 New and existing recordings default to **Keep all history**. Once the database exists, choose **7, 30, 90, or 365 days**. Before saving a shorter policy, review the UTC cutoff and the number of application and interface samples currently eligible for permanent removal, then confirm. The policy is saved in the database the desktop is following. It applies to any recorder using that same file, including foreground CLI recording and the systemd user service when the desktop is closed. Other databases have their own policy.
 

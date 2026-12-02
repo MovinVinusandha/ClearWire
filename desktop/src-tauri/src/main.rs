@@ -255,19 +255,52 @@ async fn locate_device(
     .map_err(str::to_owned)
 }
 
+#[derive(Default)]
+struct SettingsWindow(Mutex<()>);
+
+#[tauri::command]
+async fn open_settings(
+    app: tauri::AppHandle,
+    settings: tauri::State<'_, SettingsWindow>,
+) -> Result<(), String> {
+    // Serialize creation outside the synchronous IPC callback on Linux.
+    let _guard = settings.0.lock().map_err(|error| error.to_string())?;
+    if let Some(window) = app.get_webview_window("settings") {
+        window.unminimize().map_err(|error| error.to_string())?;
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "settings",
+        tauri::WebviewUrl::App("index.html?window=settings".into()),
+    )
+    .title("Traffic Monitor Settings")
+    .decorations(false)
+    .transparent(true)
+    .visible(false)
+    .inner_size(450.0, 560.0)
+    .min_inner_size(340.0, 380.0)
+    .build()
+    .and_then(|window| window.show())
+    .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(map_input::MapInput::default())
+        .manage(SettingsWindow::default())
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                map_input::connect(window)?;
+                map_input::connect(window.clone())?;
+                window.show()?;
             }
             Ok(())
         })
         .manage(Mutex::new(recording::Recording::default()))
         .invoke_handler(tauri::generate_handler![
             read_history,
+            open_settings,
             locate_device,
             map_input::set_map_bounds,
             recording::recording,

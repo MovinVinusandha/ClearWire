@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Icon } from "./AppTree";
+import { Icon, TrafficIcon } from "./AppTree";
 import {
-  appName, directionLabel, directions, exactBytes, executableName, rawEndpoint, sumBytes, volume, whole,
+  appName, directionLabel, directions, exactBytes, rawEndpoint, sumBytes, volume, whole,
   type AppLabels, type ByteCounts, type Destination, type GeoStatus, type Location,
 } from "./history";
 import anchorData from "./country-anchors.json";
@@ -13,7 +13,7 @@ import { centerMap, fitMap, moveMap, place, zoomMap, type Camera, type Coordinat
 const anchors: Partial<Record<string, number[]>> = anchorData;
 const countries = new Intl.DisplayNames(undefined, { type: "region" });
 const countryName = (code: string) => countries.of(code) ?? code;
-const originKey = "traffic-monitor.device-location";
+export const originKey = "traffic-monitor.device-location";
 
 export type MapGroup = Coordinate & { id: string; name: string; context: string; precision: "city" | "country"; rows: Destination[] };
 export type Navigation = { kind: "fit" | "home" } | { kind: "destination"; id: string };
@@ -103,18 +103,14 @@ async function detectDevice(): Promise<Coordinate> {
     : "The public IP service is unreachable. Enter your public IP or coordinates.");
 }
 
-export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
-  enabled: boolean; origin: Coordinate | null; onChange: (value: Coordinate | null) => void; onNavigate: (value: Navigation) => void;
+export function DeviceLocation({ origin, onChange }: {
+  origin: Coordinate | null; onChange: (value: Coordinate | null) => void;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   function change(value: Coordinate | null) {
     onChange(value);
     setError("");
-    panel.current?.hidePopover();
-    trigger.current?.focus();
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -144,55 +140,42 @@ export function DeviceLocation({ enabled, origin, onChange, onNavigate }: {
     }
   }
 
-  if (!enabled) return null;
-
   return (
-    <>
-      <button type="button" className="device-location-trigger" ref={trigger} popoverTarget="device-location"
-        aria-haspopup="dialog" title={error || (busy ? "Looking up public IP…" : undefined)}>Device Location</button>
-      <div className="map-device-popover" ref={panel} id="device-location" popover="auto"
-        role="dialog" aria-labelledby="device-location-title">
-        <h2 id="device-location-title">Device Location</h2>
-        {origin && <p className="muted">Device location set. Map lines connect to destinations with a location.</p>}
+    <section id="device-location" aria-labelledby="device-location-title">
+      <h2 id="device-location-title">Device Location</h2>
+      {origin && <p className="muted">Device location set. Map lines connect to destinations with a location.</p>}
+      <div className="map-setting-actions">
+        <button type="button" aria-disabled={busy} aria-describedby="device-detection-provider"
+          onClick={() => { if (!busy) void find(); }}>Detect my location</button>
+      </div>
+      <p className="muted" id="device-detection-provider">Detection contacts ipify for your public IP. The local database estimates its location.</p>
+      {busy && <p className="muted" role="status">Looking up location…</p>}
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        void find(String(new FormData(event.currentTarget).get("publicIp")));
+      }}>
+        <label>Public IP <input name="publicIp" type="text" required autoComplete="off" spellCheck={false} /></label>
         <div className="map-setting-actions">
-          <button type="button" aria-disabled={busy} aria-describedby="device-detection-provider"
-            onClick={() => { if (!busy) void find(); }}>Detect my location</button>
+          <button type="submit" disabled={busy}>Use IP</button>
         </div>
-        <p className="muted" id="device-detection-provider">Detection contacts ipify for your public IP. The local database estimates its location.</p>
-        {busy && <p className="muted" role="status">Looking up location…</p>}
-        <form onSubmit={(event) => {
-          event.preventDefault();
-          void find(String(new FormData(event.currentTarget).get("publicIp")));
-        }}>
-          <label>Public IP <input name="publicIp" type="text" required autoComplete="off" spellCheck={false} /></label>
+      </form>
+      <details className="map-origin-settings">
+        <summary>Enter Coordinates</summary>
+        <form onSubmit={save} key={JSON.stringify(origin)}>
+          <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required
+            autoComplete="off" defaultValue={origin?.latitude} /></label>
+          <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required
+            autoComplete="off" defaultValue={origin?.longitude} /></label>
           <div className="map-setting-actions">
-            <button type="submit" disabled={busy}>Use IP</button>
+            <button type="submit" disabled={busy}>Save Location</button>
+            {origin && <button type="button" disabled={busy} onClick={() => {
+              try { change(null); } catch { setError("Could not clear the device location."); }
+            }}>Clear</button>}
           </div>
         </form>
-        <details className="map-origin-settings">
-          <summary>Enter Coordinates</summary>
-          <form onSubmit={save} key={JSON.stringify(origin)}>
-            <label>Latitude <input name="latitude" type="number" min="-90" max="90" step="any" required
-              autoComplete="off" defaultValue={origin?.latitude} /></label>
-            <label>Longitude <input name="longitude" type="number" min="-180" max="180" step="any" required
-              autoComplete="off" defaultValue={origin?.longitude} /></label>
-            <div className="map-setting-actions">
-              <button type="submit" disabled={busy}>Save Location</button>
-              {origin && <button type="button" disabled={busy} onClick={() => {
-                try { change(null); } catch { setError("Could not clear the device location."); }
-              }}>Clear</button>}
-            </div>
-          </form>
-        </details>
-        <div className="map-setting-actions" role="group" aria-label="Map navigation">
-          {origin && (
-            <button type="button" onClick={() => { onNavigate({ kind: "home" }); panel.current?.hidePopover(); trigger.current?.focus(); }}>Center on Device</button>
-          )}
-          <button type="button" onClick={() => { onNavigate({ kind: "fit" }); panel.current?.hidePopover(); trigger.current?.focus(); }}>Fit Destinations</button>
-        </div>
-        {error && <p className="map-notice" role="status">{error}</p>}
-      </div>
-    </>
+      </details>
+      {error && <p className="map-notice" role="status">{error}</p>}
+    </section>
   );
 }
 
@@ -240,8 +223,7 @@ export function MapInspector({ groups, active, applications, status, hasOrigin, 
               const app = { ...row, appLabel: row.app === null ? undefined : applications[row.app] };
               return (
                 <li key={JSON.stringify([row.app, row.remote])}>
-                  <strong translate="no">{appName(app)}</strong>
-                  {executableName(app) && <span className="muted" translate="no">{executableName(app)}</span>}
+                  <strong className="map-app-name" translate="no"><TrafficIcon target={{ ...app, kind: "app" }} fallback="app" />{appName(app)}</strong>
                   <code translate="no">{rawEndpoint(row.remote)}</code>
                   <MapCounts bytes={row} />
                 </li>
@@ -252,7 +234,7 @@ export function MapInspector({ groups, active, applications, status, hasOrigin, 
       )}
       <section aria-labelledby="map-locations-heading">
         <h3 id="map-locations-heading">Destinations</h3>
-        {!hasOrigin && rows.length > 0 && <p className="muted">Set Device Location in the left toolbar to draw lines.</p>}
+        {!hasOrigin && rows.length > 0 && <p className="muted">Set Device Location in Settings to draw lines.</p>}
         {rows.length ? (
           <>
             <div className="map-totals" aria-label="Plotted traffic" role="group">

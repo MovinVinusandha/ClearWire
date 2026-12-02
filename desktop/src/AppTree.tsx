@@ -16,14 +16,13 @@ type Props = {
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
   toolbar: ReactNode;
-  viewControls: ReactNode;
   search: string;
   onSearch: (value: string) => void;
   reveal?: { key: string };
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, viewControls, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focusedTarget, setFocusedTarget] = useState<Target>();
@@ -138,7 +137,7 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
   return (
     <aside className="tree-panel" aria-labelledby="tree-title">
       <div className="tree-heading">
-        {viewControls}
+        {toolbar}
         <div className="tree-search">
           <label className="search">
             <Icon name="search" />
@@ -147,7 +146,6 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
               placeholder="Search…" value={search}
               onChange={(event) => onSearch(event.target.value)} />
           </label>
-          {toolbar}
         </div>
         <div className="pane-heading-row">
           <h2 id="tree-title">Applications &amp; Interfaces</h2>
@@ -164,7 +162,7 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
             : node.target ? targetName(node.target) : "Interfaces";
           const detail = node.target && targetDetail(node.target);
           const icon = node.target?.kind === "interface" ? "adapter"
-            : node.level === 1 ? "network" : node.level === 2 ? "app" : "endpoint";
+            : node.level === 1 ? "network" : node.level === 2 ? "app" : "network";
           return (
             <div key={node.key} data-key={node.key} className={`tree-row level-${node.level}`}
               role="treeitem" aria-level={node.level} aria-selected={node.target ? node.key === selected : undefined}
@@ -185,7 +183,7 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
               <span className="tree-chevron" data-toggle={node.children ? "" : undefined} aria-hidden="true">
                 {node.children && <Icon name={isOpen(node.key) ? "down" : "right"} />}
               </span>
-              <TrafficIcon target={node.target} fallback={icon} />
+              <TrafficIcon target={node.target?.kind === "endpoint" ? undefined : node.target} fallback={icon} />
               <span className="traffic-label" translate={node.target && node.target.kind !== "all" ? "no" : undefined}>
                 <span className="tree-label" title={label}>{label}</span>
                 {detail && <span className="traffic-detail" title={detail}>{detail}</span>}
@@ -212,7 +210,7 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
 }
 
 export function TrafficIcon({ target, fallback }: { target?: Target; fallback: string }) {
-  const icon = target?.kind === "app" && target.appLabel?.icon;
+  const icon = (target?.kind === "app" || target?.kind === "endpoint") && target.appLabel?.icon;
   return icon ? <img className="icon app-icon" src={icon} width={15} height={15} alt="" /> : <Icon name={fallback} />;
 }
 
@@ -229,7 +227,7 @@ const shapes: Record<string, ReactNode> = {
   endpoint: <><circle cx="12" cy="12" r="4" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></>,
   network: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z" /></>,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
-  refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.7 8a7 7 0 0 1 11.5-2L20 9M4 15l2.8 3A7 7 0 0 0 18.3 16" /></>,
+  settings: <path d="M4 6h6m4 0h6M10 3v6M4 12h11m4 0h1m-5-3v6M4 18h3m4 0h9M7 15v6" />,
   reset: <><path d="M4 10a8 8 0 1 1 1.9 7.5M4 4v6h6" /><path d="M12 8v4l3 2" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></>,

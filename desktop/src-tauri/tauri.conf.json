@@ -13,6 +13,9 @@
     "windows": [
       {
         "title": "Traffic Monitor",
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
         "width": 1360,
         "height": 900,
         "minWidth": 640,

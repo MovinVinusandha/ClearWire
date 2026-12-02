@@ -5,14 +5,6 @@ type Action = "status" | "stop";
 type Status = {
   owner: "idle" | "desktop" | "external" | "unknown";
   error: string | null;
-  flow_events: boolean | null;
-};
-
-const labels = {
-  desktop: "Recording",
-  external: "Recording",
-  idle: "Recording stopped",
-  unknown: "Recording status unavailable",
 };
 
 function recording(action: Action) {
@@ -78,12 +70,10 @@ export function RecordingControls() {
     }
   }
 
-  const label = stopping ? "Stopping recording…" : owner ? labels[owner] : "Checking recorder…";
   const message = checkError || status?.error;
-  const active = owner === "desktop" || owner === "external";
-  const coverage = status?.flow_events === true ? "App coverage · TCP + UDP (eBPF)"
-    : status?.flow_events === false ? "App coverage · sampled TCP"
-    : "App coverage unavailable";
+  if (status?.owner !== "desktop" && !stopping && !message) {
+    return <div className="sr-only" ref={statusRegion} tabIndex={-1} />;
+  }
 
   return (
     <div className="recording-controls">
@@ -95,11 +85,8 @@ export function RecordingControls() {
           </button>
         )}
         <div ref={statusRegion} className="recording-status" role="status" aria-atomic="true" tabIndex={-1}>
-          <span className="recording-dot" data-active={active} aria-hidden="true" />
-          <span>{label}
-            {active && <small className="recording-coverage">{coverage}</small>}
-            {message && <small className="recording-error">{message}</small>}
-          </span>
+          {stopping && <span>Stopping recording…</span>}
+          {message && <span className="recording-error">{message}</span>}
         </div>
       </div>
     </div>

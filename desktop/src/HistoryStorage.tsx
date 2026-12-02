@@ -85,12 +85,14 @@ export function HistoryStorage() {
   if (draft?.days != null && !options.includes(draft.days)) options.push(draft.days);
 
   return (
-    <>
-      <button type="button" className="history-storage-trigger" aria-haspopup="dialog" onClick={open}>
-        History Storage
-        <span className="muted">{storageError ? "Unavailable" : size === null
-          ? storage ? "No database" : "Checking…"
-          : `${readableBytes(size)} · ${currentPolicy}`}</span>
+    <section aria-labelledby="storage-title">
+      <h2 id="storage-title">History Storage</h2>
+      <p className="muted" role="status">{storageError ? "Unavailable" : size === null
+        ? storage ? "No database" : "Checking…"
+        : `${readableBytes(size)} · ${currentPolicy}`}</p>
+      <button type="button" className="history-storage-trigger" aria-haspopup="dialog"
+        disabled={!storage && !storageError} onClick={open}>
+        Manage Retention
       </button>
       <dialog className="history-storage-dialog" ref={dialog} aria-labelledby="history-storage-title"
         onClose={() => setOpen(false)}
@@ -143,6 +145,6 @@ export function HistoryStorage() {
           </div>
         </form>
       </dialog>
-    </>
+    </section>
   );
 }

@@ -2,12 +2,18 @@
 
 ## Unreleased
 
-- Added a full-pane offline destination map with shaded relief, waterways, and city labels. Switch between Graph and Map from the top center for the same selection and interval. Both views show Total Bandwidth, Active Period, and Top Applications in Summary. Map opens offline and fits available destinations when there is no saved device location. The Device Location menu offers an explicit Detect my location action that contacts ipify, plus local IP and coordinate entry to draw geographic links. Detection retries over IPv4 when the first lookup fails and can load a newly installed database. Local DB-IP data supplies country or city estimates, and refresh preserves manual pan and zoom. Use the on-map zoom buttons, two-finger scrolling, or touchpad pinch to change the map scale. Interface history stays in Graph.
+- Added collapsible Active Period and Top Applications sections in Summary and made empty overview columns visible without hovering.
 
-- Group Linux traffic by verified executable path when available. The timeline shows installed application names and icons for reliable matches and preserves older process-name-only history. Paths distinguish programs that share a name, and CLI history includes them.
+- Added a separate Settings window for Appearance, Device Location, and History Storage. System appearance is the default. Light and Dark choices apply to both windows immediately and persist across restarts.
+- Traffic and Settings use rounded, frameless windows with circular Close buttons and draggable toolbar space. Map destinations sit beside Settings, tree dividers are inset, and Search shows its focus outline for keyboard navigation. The timeline refreshes automatically and omits the manual refresh and latest-recorded timestamp.
+- Prefer installed icons and unambiguous local hostname labels in the traffic views. Executable paths stay out of the desktop, and endpoint details retain the address, port, protocol, and scope. Pointer clicks leave controls without an outline, while keyboard focus stays visible.
+
+- Added a full-pane offline destination map with shaded relief, waterways, and city labels. Switch between Graph and Map from the top center for the same selection and interval. Both views show Total Bandwidth, Active Period, and Top Applications in Summary. Map opens offline and fits available destinations when there is no saved device location. Settings → Device Location offers an explicit Detect my location action that contacts ipify, plus local IP and coordinate entry to draw geographic links. Detection retries over IPv4 when the first lookup fails and can load a newly installed database. Local DB-IP data supplies country or city estimates, and refresh preserves manual pan and zoom. Use the on-map zoom buttons, two-finger scrolling, or touchpad pinch to change the map scale. Interface history stays in Graph.
+
+- Group Linux traffic by verified executable path when available. The timeline shows installed application names and icons for reliable matches and preserves older process-name-only history. Programs that share a display name retain separate traffic totals. CLI history includes executable paths.
 - Show local hosts-file labels in the Traffic tree and rankings alongside raw endpoints and protocols. The tree preserves the raw endpoint and transport protocol.
 
-- Added opt-in Linux eBPF recording for IPv4 and IPv6 UDP and short-lived TCP by application and remote endpoint. The CLI and desktop distinguish TCP and UDP on the same port, and recorder status shows the active application coverage. The packaged user service continues to use unprivileged TCP polling.
+- Added opt-in Linux eBPF recording for IPv4 and IPv6 UDP and short-lived TCP by application and remote endpoint. The CLI and desktop distinguish TCP and UDP on the same port. The packaged user service continues to use unprivileged TCP polling.
 
 - Added a local Debian preview package for Ubuntu 24.04 amd64 with the desktop launcher, recorder CLI, and opt-in systemd user service. Package upgrades preserve user history, retention, and recorder login settings.
 - Added a Linux terminal monitor showing incoming and outgoing rates and cumulative usage per interface.
@@ -19,7 +25,7 @@
 - Added solid area and stacked bar chart styles with hover details, kept Top Applications selectable across filters, and simplified the history toolbar and selected-period totals.
 - Unified live updates and historical browsing in one desktop timeline. Every time range refreshes automatically, and the timeline opens on the past five minutes.
 - Made the bucket readout keyboard-focusable and kept chart focus and selection announcements independent of background refreshes.
-- Added recorder status to the desktop timeline. It follows recorder ownership and stays accurate while the network is idle.
+- Preserve recorder failures and desktop-owned recorder controls in Traffic. Routine recorder and coverage labels are hidden.
 - Added a Linux user service for background recording with separate start, stop, and login startup controls. The desktop shows the service's recording status and can browse its committed traffic after reopening.
 - Added per-interface recorded usage to the desktop Traffic timeline, including historical interface names and time ranges that contain only interface data.
 - Improved All History loading and app selection by streaming application totals and chart buckets in one pass and seeking interface bounds through the existing SQLite index.

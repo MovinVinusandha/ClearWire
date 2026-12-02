@@ -1,5 +1,5 @@
 {
   "identifier": "main",
-  "windows": ["main"],
-  "permissions": ["dialog:allow-open"]
+  "windows": ["main", "settings"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-close"]
 }

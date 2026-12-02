@@ -104,7 +104,7 @@ export function targetName(target: Target) {
 
 export function targetDetail(target: Target) {
   switch (target.kind) {
-    case "app": return executableName(target) ?? (target.app ? "Process name only" : undefined);
+    case "app": return undefined;
     case "endpoint": return target.hostNames?.names.length === 1 ? rawEndpoint(target.remote) : undefined;
     default: return undefined;
   }

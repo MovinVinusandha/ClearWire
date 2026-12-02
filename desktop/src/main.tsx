@@ -1,10 +1,12 @@
-import { useRef, useState, type FormEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { WindowClose } from "./WindowClose";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { HistoryStorage } from "./HistoryStorage";
+import { Settings, syncAppearance } from "./Settings";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
-import { DestinationMap, DeviceLocation, groupDestinations, MapInspector, readOrigin, saveOrigin, type Navigation } from "./DestinationMap";
+import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
   ALL, appName, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
   parseDateInput, periodLabel, readableBytes, refreshTarget, sumBytes, targetDetail, targetKey, targetName, volume,
@@ -205,8 +207,8 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
     return order > 0 ? 1 : order < 0 ? -1 : 0;
   });
   return (
-    <section className="ranking" aria-label={title} tabIndex={-1} data-refresh-focus>
-      <h3>{title}</h3>
+    <details className="ranking" open tabIndex={-1} data-refresh-focus>
+      <summary className="section-disclosure"><Icon name="right" />{title}</summary>
       {ranking.length ? (
         <ol>
           {ranking.slice(0, 5).map(({ target, bytes }) => (
@@ -231,13 +233,13 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
           ))}
         </ol>
       ) : <p className="muted">No recorded traffic to rank.</p>}
-    </section>
+    </details>
   );
 }
 
-function Summary({ history, totals, selection, onSelect }: {
+function Summary({ history, totals, selection, onSelect, onWindowError }: {
   history?: History; totals?: ByteCounts;
-  selection: Target; onSelect: (target: Target) => void;
+  selection: Target; onSelect: (target: Target) => void; onWindowError: (message: string) => void;
 }) {
   const catalog = history?.destinations ?? [];
   const period = history?.period;
@@ -245,14 +247,23 @@ function Summary({ history, totals, selection, onSelect }: {
     target: applicationTarget(app, rows, history?.applications ?? {}), bytes: sumBytes(rows),
   }));
   const currentApp = selection.kind === "endpoint" ? targetKey({ kind: "app", app: selection.app }) : targetKey(selection);
-  const context = selection.kind === "endpoint" && selection.hostNames?.names.length !== 1
-    ? appName(selection) : targetName(selection);
+  const context = targetName(selection);
+  const detail = targetDetail(selection);
 
   return (
     <aside className="summary-panel" aria-labelledby="summary-title">
       <header className="summary-heading">
-        <h2 id="summary-title">Summary</h2>
-        <p className="summary-name" translate="no" title={context}>{context}</p>
+        <div className="summary-toolbar">
+          <h2 id="summary-title">Summary</h2>
+          <div className="window-drag" data-tauri-drag-region />
+          <WindowClose name="Traffic" onError={onWindowError} />
+        </div>
+        <p className="summary-name" translate="no">
+          {(selection.kind === "app" || selection.kind === "endpoint") &&
+            <TrafficIcon target={selection} fallback="app" />}
+          <span title={context}>{context}</span>
+        </p>
+        {detail && <p className="summary-detail muted" translate="no">{detail}</p>}
       </header>
       <div className="summary-content">
         <section className="bandwidth-summary" aria-labelledby="bandwidth-total-title">
@@ -269,15 +280,15 @@ function Summary({ history, totals, selection, onSelect }: {
             ))}
           </dl>
         </section>
-        <section className="active-period" aria-labelledby="active-period-title">
-          <h3 id="active-period-title"><Icon name="calendar" />Active Period <span className="muted">UTC</span></h3>
+        <details className="active-period" open>
+          <summary className="section-disclosure"><Icon name="right" />Active Period <span className="muted">UTC</span></summary>
           {period ? (
             <dl title={`[${period.from}, ${period.to})`}>
               <div><dt>Start</dt><dd>{dateTime(period.from)}</dd></div>
               <div><dt>End (Exclusive)</dt><dd>{dateTime(period.to)}</dd></div>
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
-        </section>
+        </details>
         <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
           onSelect={onSelect} />
       </div>
@@ -293,6 +304,17 @@ function App() {
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [view, setView] = useState<"graph" | "map">("graph");
   const [origin, setOrigin] = useState(readOrigin);
+  const [windowError, setWindowError] = useState("");
+
+  useEffect(() => {
+    function syncOrigin(event: StorageEvent) {
+      if (event.key !== originKey && event.key !== null) return;
+      setOrigin(readOrigin());
+      setNavigation({ kind: "home" });
+    }
+    window.addEventListener("storage", syncOrigin);
+    return () => window.removeEventListener("storage", syncOrigin);
+  }, []);
   const [revealLocation, setRevealLocation] = useState(0);
   const destinationsPanel = useRef<HTMLDivElement>(null);
   const [mapSelection, setMapSelection] = useState<string>();
@@ -357,32 +379,32 @@ function App() {
         <AppTree destinations={shown?.destinations ?? []} applications={shown?.applications ?? {}} interfaces={shown?.interfaces ?? []}
           selection={selection} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
-          viewControls={(
-            <div className="tree-view-row">
-              <DeviceLocation enabled={showMap} origin={origin} onNavigate={setNavigation}
-                onChange={(value) => { saveOrigin(value); setOrigin(value); setNavigation({ kind: "home" }); }} />
+          toolbar={(
+            <div className="tree-toolbar">
+              <div className="window-drag" data-tauri-drag-region />
+              <button type="button" className="icon-button settings-trigger" title="Settings"
+                aria-label="Settings" onClick={() => {
+                  setWindowError("");
+                  void invoke("open_settings").catch(() => setWindowError("Could not open Settings. Try again."));
+                }}>
+                <Icon name="settings" />
+              </button>
               {mapTraffic && <>
-                <button type="button" className="device-location-trigger" popoverTarget="map-destinations"
+                <button type="button" className="map-destinations-trigger" popoverTarget="map-destinations"
                   aria-haspopup="dialog">Destinations</button>
                 <div className="map-device-popover" ref={destinationsPanel} id="map-destinations" popover="auto"
                   role="dialog" aria-label="Map destinations">
-                  {!history && (
-                    <p className="map-notice" role="status">
-                      {pending ? "Loading traffic…" : error?.kind === "missing" ? "History database missing." : "Could not read traffic history."}
-                    </p>
-                  )}
-                  {error && history && <p className="map-notice" role="status">Showing the last loaded traffic.</p>}
+                  <div className="map-setting-actions" role="group" aria-label="Map navigation">
+                    {origin && <button type="button" popoverTarget="map-destinations" popoverTargetAction="hide"
+                      onClick={() => setNavigation({ kind: "home" })}>Center on Device</button>}
+                    <button type="button" popoverTarget="map-destinations" popoverTargetAction="hide"
+                      onClick={() => setNavigation({ kind: "fit" })}>Fit Destinations</button>
+                  </div>
                   <MapInspector groups={mapTraffic} active={activeLocation} applications={history?.applications ?? {}}
                     status={history?.geolocation ?? null} hasOrigin={origin !== null} reveal={revealLocation} onSelect={inspectLocation} />
                 </div>
               </>}
             </div>
-          )}
-          toolbar={(
-            <button type="button" className="icon-button refresh-traffic" title="Refresh Traffic"
-              aria-label="Refresh Traffic" onClick={() => setRequest((previous) => ({ ...previous }))}>
-              <Icon name="refresh" />
-            </button>
           )}
           footer={(
             <footer className="source-footer">
@@ -401,12 +423,6 @@ function App() {
               {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
               <RangeControls period={rangePeriod} bounds={rangeBounds} range={request.range}
                 pending={pending} onChange={changeRange} />
-              {rangeBounds ? (
-                <small className="recorded-at muted">
-                  Latest recorded traffic
-                  <time dateTime={new Date((rangeBounds.to - 1) * 1000).toISOString()}>{dateTime(rangeBounds.to - 1)} UTC</time>
-                </small>
-              ) : null}
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {
@@ -415,17 +431,28 @@ function App() {
             return next;
           })} />
         <main className="center-panel" id="traffic" tabIndex={-1} data-refresh-focus>
-          <div className="chart-mode traffic-view-controls" role="group" aria-label="Traffic view">
-            <button type="button" aria-pressed={!showMap} onClick={() => { setNavigation(undefined); setView("graph"); }}>Graph</button>
-            <button type="button" aria-pressed={showMap} onClick={() => setView("map")} disabled={!mapAvailable}
-              title={mapAvailable ? undefined : "Interface history has no destination breakdown"}>Map</button>
+          <div className="center-toolbar">
+            <div className="window-drag" data-tauri-drag-region />
+            <div className="chart-mode traffic-view-controls" role="group" aria-label="Traffic view">
+              <button type="button" aria-pressed={!showMap} onClick={() => { setNavigation(undefined); setView("graph"); }}>Graph</button>
+              <button type="button" aria-pressed={showMap} onClick={() => setView("map")} disabled={!mapAvailable}
+                title={mapAvailable ? undefined : "Interface history has no destination breakdown"}>Map</button>
+            </div>
+            <div className="window-drag" data-tauri-drag-region />
           </div>
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {selectionAnnouncement}
           </div>
           {mapTraffic ? (
-            <DestinationMap key={targetKey(selection)} groups={mapTraffic} active={activeLocation}
-              origin={origin} navigation={navigation} onSelect={(id) => inspectLocation(id, true)} />
+            <>
+              {error && <p className="refresh-message map-read-error" role="status">
+                {history ? "Showing the last loaded traffic. Traffic will retry automatically."
+                  : error.kind === "missing" ? "Start the recorder to create a history database."
+                  : "Could not read history. Check file permissions. Traffic will try again automatically."}
+              </p>}
+              <DestinationMap key={targetKey(selection)} groups={mapTraffic} active={activeLocation}
+                origin={origin} navigation={navigation} onSelect={(id) => inspectLocation(id, true)} />
+            </>
           ) : <>
             <header className="chart-heading">
               <div className="chart-heading-row">
@@ -443,13 +470,10 @@ function App() {
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
                 {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
               </p>
-              <div className="history-controls">
-                <RecordingControls />
-                <HistoryStorage />
-              </div>
+              <RecordingControls />
             </header>
             {error && history && (
-              <p className="refresh-message" role="status">Showing the last loaded traffic. Refresh will retry automatically.</p>
+              <p className="refresh-message" role="status">Showing the last loaded traffic. Traffic will retry automatically.</p>
             )}
             {pending && !history ? (
               <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
@@ -461,6 +485,7 @@ function App() {
                 {error.kind === "missing" ? (
                   <>
                     <h2>History Database Missing</h2>
+                    <p>Start the recorder to create a history database. Traffic will try again automatically.</p>
                   </>
                 ) : (
                   <>
@@ -487,10 +512,22 @@ function App() {
           </>}
         </main>
         <Summary history={history} totals={history ? currentTotals : undefined}
-          selection={selection} onSelect={(target) => select(target, true)} />
+          selection={selection} onSelect={(target) => select(target, true)} onWindowError={setWindowError} />
+        {windowError && <p className="window-error" role="alert">{windowError}</p>}
       </div>
     </>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+syncAppearance();
+// WebKit can move focus into a pointer-opened popover without updating :focus-visible.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Tab") document.documentElement.dataset.input = "keyboard";
+}, { capture: true });
+document.addEventListener("pointerdown", () => {
+  document.documentElement.dataset.input = "pointer";
+}, { capture: true });
+window.addEventListener("storage", syncAppearance);
+createRoot(document.getElementById("root")!).render(
+  new URLSearchParams(window.location.search).get("window") === "settings" ? <Settings /> : <App />,
+);

@@ -18,14 +18,10 @@ def check(desktop):
     def click(selector):
         desktop.js("document.querySelector(arguments[0]).click()", selector)
 
-    def open_map():
-        desktop.wait("document.querySelector('.range-trigger')")
-        click(".range-trigger")
-        desktop.wait("document.querySelector('#time-range:popover-open .apply:enabled')")
+    def probe():
+        assert desktop.js("""return !performance.getEntriesByType('resource')
+            .some(({name}) => new URL(name).protocol === 'https:')""")
         desktop.js("""
-            document.querySelector('#period-from').value = '2026-12-01 12:00:00';
-            document.querySelector('#period-to').value = '2026-12-01 12:00:12';
-            document.querySelector('.range-form').requestSubmit();
             window.lookupCalls = [];
             const original = window.fetch.bind(window);
             window.fetch = (resource, options) => {
@@ -38,38 +34,68 @@ def check(desktop):
                 return Promise.reject(new TypeError('Offline'));
             };
         """)
+
+    def switch(handle):
+        desktop.request("/window", {"handle": handle})
+
+    def open_map():
+        desktop.wait("document.querySelector('.range-trigger')")
+        probe()
+        click(".range-trigger")
+        desktop.wait("document.querySelector('#time-range:popover-open .apply:enabled')")
+        desktop.js("""
+            document.querySelector('#period-from').value = '2026-12-01 12:00:00';
+            document.querySelector('#period-to').value = '2026-12-01 12:00:12';
+            document.querySelector('.range-form').requestSubmit();
+        """)
         desktop.wait("document.querySelector('.active-period dl')?.title === '[1796126400, 1796126412)'")
         click(".traffic-view-controls button:last-child")
         desktop.wait("document.querySelector('.map-pin')")
         assert desktop.js("return lookupCalls") == []
 
-    location = '[popovertarget="device-location"]'
     detect = '[aria-describedby="device-detection-provider"]'
     expected = [[provider, "GET", None] for provider in PROVIDERS]
     desktop.open()
     open_map()
     assert desktop.js("return !document.querySelector('.map-device')")
     assert desktop.js("return document.querySelectorAll('.map-pin').length === 2")
-    click(location)
+    main = desktop.request("/window")
+    click(".settings-trigger")
+    for _ in range(100):
+        windows = set(desktop.request("/window/handles")) - {main}
+        if windows:
+            break
+        time.sleep(0.05)
+    settings, = windows
+    switch(settings)
+    desktop.wait("document.querySelector('#device-location')")
+    probe()
     assert desktop.js("return lookupCalls") == []
     click(detect)
     desktop.wait("document.querySelector('#device-location [role=status]')?.textContent.includes('unreachable')")
     assert desktop.js("return lookupCalls") == expected
+    switch(main)
+    assert desktop.js("return lookupCalls") == []
     assert desktop.js("return document.querySelectorAll('.map-pin').length === 2")
 
+    switch(settings)
     desktop.js("document.querySelector('[name=publicIp]').value = '192.0.2.10'; lookupCalls.length = 0")
     click("#device-location form button[type=submit]")
+    switch(main)
     desktop.wait("document.querySelector('.map-device')")
+    switch(settings)
     assert desktop.js("return lookupCalls") == []
-    click(location)
     click("#device-location summary")
     click(".map-origin-settings button[type=button]")
+    switch(main)
     desktop.wait("!document.querySelector('.map-device')")
-    click(location)
+    switch(settings)
 
     desktop.js("window.reply = '192.0.2.10'; lookupCalls.length = 0")
     click(detect)
+    switch(main)
     desktop.wait("document.querySelector('.map-device') && document.querySelector('.map-connections path')")
+    switch(settings)
     assert desktop.js("return lookupCalls") == expected
     desktop.close()
 
