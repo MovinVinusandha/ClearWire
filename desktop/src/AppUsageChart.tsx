@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Icon, TrafficIcon } from "./AppTree";
-import { axisCeiling } from "./Chart";
+import { axisCeiling, GraphPlaybackButton, type GraphPlayback } from "./Chart";
 import {
   appName, applicationTarget, axisTime, byApplication, decimal, exactBytes, periodLabel, usageBytes,
   sumBytes, targetKey, volume, whole, type AppSeries, type Bucket, type ByteCounts, type History, type Period, type Target,
@@ -74,10 +74,10 @@ type InspectionPoint = { stamp: number; key?: string; pointerY?: number };
 
 type Props = {
   period: Period; seconds: number; series: AppSeries[]; catalog?: History; selection: Target;
-  colors: Map<string, number>; live: boolean; pending: boolean; onZoom: (period: Period) => void;
+  colors: Map<string, number>; live: boolean; pending: boolean; playback: GraphPlayback; onZoom: (period: Period) => void;
 };
 
-export function AppUsageChart({ period, seconds, series, catalog, selection, colors, live, pending, onZoom }: Props) {
+export function AppUsageChart({ period, seconds, series, catalog, selection, colors, live, pending, playback, onZoom }: Props) {
   const [inspected, setInspected] = useState<number>();
   const plot = useRef<HTMLDivElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);
@@ -243,7 +243,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
     <figure className="chart usage-chart" aria-labelledby="chart-title">
       <div className="chart-scale">
         <span className="axis-unit">{units[unit]}{seconds > 0 && ` per ${durationLabel(seconds)}`}</span>
-        <span>{live ? "Following now" : "Fixed range"}</span>
+        <span>{playback.paused ? "Paused" : live ? "Following now" : "Fixed range"}</span>
       </div>
       <div className="chart-body">
         <div className="y-axis" aria-hidden="true">
@@ -326,6 +326,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
             </div>
           )}
         </div>
+        <GraphPlaybackButton {...playback} />
         <div className="x-axis" aria-hidden="true">
           {ticks.map((tick) => (
             <span key={tick} style={{ left: percent(x(tick)) }}>{axisTime(tick, duration)}</span>

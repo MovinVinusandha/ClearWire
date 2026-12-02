@@ -535,6 +535,26 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
   touch-action: pan-y;
   user-select: none;
 }
+.graph-playback {
+  grid-area: 1 / 2;
+  position: relative;
+  z-index: 2;
+  align-self: start;
+  justify-self: end;
+  width: 28px;
+  height: 28px;
+  margin: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  opacity: 0;
+}
+.graph-playback:not(:disabled):hover { background: var(--hover); }
+.chart:hover .graph-playback:not(:disabled),
+.graph-playback:focus {
+  opacity: 1;
+}
+.graph-playback .icon { width: 15px; height: 15px; }
 .chart-empty {
   grid-area: 1 / 2;
   place-self: center;

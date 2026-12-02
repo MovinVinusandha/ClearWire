@@ -325,6 +325,7 @@ function App() {
   const [target, setTarget] = useState<Target>(ALL);
   const [centerRange, setCenterRange] = useState<TrafficRange | null>(null);
   const [resumeSeconds, setResumeSeconds] = useState<number>();
+  const [pausedFrame, setPausedFrame] = useState<{ context: object; data: History }>();
   const [view, setView] = useState<"speed" | "usage" | "map">("speed");
   const usageColors = useRef(new Map<string, number>());
   const appViewAvailable = target.kind !== "interface";
@@ -378,6 +379,26 @@ function App() {
   const rangePeriod = history?.period ?? displayedPeriod(range) ?? shown?.period ?? null;
   const rangeBounds = shown?.bounds ?? null;
 
+  // Explicit filter, range, and view changes can still be inspected while paused.
+  const graphContext = useMemo(() => ({}), [target, centerRange, calendar, view]);
+  const graphHistory = pausedFrame?.context === graphContext ? pausedFrame.data : history;
+  const graphPeriod = graphHistory?.period ?? rangePeriod;
+
+  useEffect(() => {
+    if (!showMap && pausedFrame && pausedFrame.context !== graphContext && history?.period) {
+      setPausedFrame({ context: graphContext, data: history });
+    }
+  }, [graphContext, history, pausedFrame, showMap]);
+
+  const playback = {
+    paused: Boolean(pausedFrame),
+    disabled: !graphHistory?.period && !pausedFrame,
+    onToggle: () => {
+      if (pausedFrame) setPausedFrame(undefined);
+      else if (graphHistory?.period) setPausedFrame({ context: graphContext, data: graphHistory });
+    },
+  };
+
   function select(target: Target, reveal = false) {
     if (reveal) {
       setSearch("");
@@ -404,8 +425,8 @@ function App() {
     if (calendar.anchor === currentStart) setCalendar({ scale: calendar.scale, anchor: null });
   }
 
-  function changePeriod(period: Period) {
-    changeRange({ period });
+  function changeGraphZoom(period: Period) {
+    changeRange(liveSpan === null ? { period } : { seconds: period.to - period.from });
   }
 
   function chooseCalendar(scale: CalendarScale, time?: number) {
@@ -541,22 +562,23 @@ function App() {
               </div>
               <p className="chart-context">
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
-                {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
+                {graphPeriod && <span title={periodLabel(graphPeriod)}>{periodLabel(graphPeriod)}</span>}
               </p>
               <RecordingControls />
             </header>
             {error && history && (
               <p className="refresh-message" role="status">Showing the last loaded traffic. Traffic will retry automatically.</p>
             )}
-            {showUsage && rangePeriod && (!error || history) ? (
-              <AppUsageChart period={rangePeriod} seconds={history?.bucketSeconds ?? 0}
-                series={history?.appUsage ?? []} catalog={shown} selection={selection}
-                colors={usageColors.current} live={liveSpan !== null} pending={!history} onZoom={changePeriod} />
-            ) : pending && !history ? (
+            {showUsage && graphPeriod && (!error || graphHistory) ? (
+              <AppUsageChart period={graphPeriod} seconds={graphHistory?.bucketSeconds ?? 0}
+                series={graphHistory?.appUsage ?? []} catalog={graphHistory ?? shown} selection={selection}
+                colors={usageColors.current} live={liveSpan !== null} pending={!graphHistory}
+                playback={playback} onZoom={changeGraphZoom} />
+            ) : pending && !graphHistory ? (
               <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
                 <h2>Loading traffic…</h2>
               </div>
-            ) : error && !history ? (
+            ) : error && !graphHistory ? (
               <div className="center-state" role="alert">
                 <span className="state-mark"><Icon name="database" /></span>
                 {error.kind === "missing" ? (
@@ -572,12 +594,12 @@ function App() {
                   </>
                 )}
               </div>
-            ) : history?.period ? (
-              <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
-                onZoom={changePeriod} mode={chartMode}
-                emptyMessage={!history.buckets.length
+            ) : graphHistory?.period ? (
+              <Chart period={graphHistory.period} seconds={graphHistory.bucketSeconds} buckets={graphHistory.buckets}
+                playback={playback} onZoom={changeGraphZoom} mode={chartMode}
+                emptyMessage={!graphHistory.buckets.length
                   ? selection.kind === "interface" ? "No recorded usage for this interface"
-                    : history.destinations.length ? "No traffic for this selection"
+                    : graphHistory.destinations.length ? "No traffic for this selection"
                     : "No recorded application traffic in this interval"
                   : undefined} />
             ) : (

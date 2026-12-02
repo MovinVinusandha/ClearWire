@@ -5,7 +5,20 @@ import { axisTime, dateTime, decimal, directionLabel, directions, exactBytes, fo
 export type ChartMode = "area" | "stacked";
 
 type Slot = { from: number; to: number; bucket?: Bucket };
-type Props = { period: Period; seconds: number; buckets: Bucket[]; onZoom: (period: Period) => void };
+export type GraphPlayback = { paused: boolean; disabled: boolean; onToggle: () => void };
+type Props = {
+  period: Period; seconds: number; buckets: Bucket[]; playback: GraphPlayback; onZoom: (period: Period) => void;
+};
+
+export function GraphPlaybackButton({ paused, disabled, onToggle }: GraphPlayback) {
+  const label = paused ? "Play graph" : "Pause graph";
+  return (
+    <button type="button" className="icon-button graph-playback" aria-label={label} title={label}
+      disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onToggle}>
+      <Icon name={paused ? "play" : "pause"} />
+    </button>
+  );
+}
 
 export function bandwidthRate(bytes: string | null, duration: number) {
   return bytes === null ? null : Number(bytes) / duration / 1024;
@@ -114,7 +127,7 @@ function areaPaths(slots: Slot[], direction: keyof typeof directionLabel, period
   return { fill, line };
 }
 
-export function Chart({ period, seconds, buckets, onZoom, mode, emptyMessage }: Props & {
+export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyMessage }: Props & {
   mode: ChartMode; emptyMessage?: string;
 }) {
   const [inspected, setInspected] = useState<number | null>(null);
@@ -174,14 +187,14 @@ export function Chart({ period, seconds, buckets, onZoom, mode, emptyMessage }: 
     <figure className="chart" aria-labelledby="chart-title">
       <div className="chart-scale">
         <span className="axis-unit">{units[unit]}{scale.logarithmic && " · Log scale"}</span>
-        <span>{decimal.format(seconds)}&nbsp;s per bucket</span>
+        <span>{playback.paused && "Paused · "}{decimal.format(seconds)}&nbsp;s per bucket</span>
       </div>
       <div className="chart-body">
         <div className="y-axis" aria-hidden="true">
           {[1, 0.75, 0.5, 0.25, 0].map((fraction) =>
             <span key={fraction}>{formatRate(scale.tick(fraction) / 1024 ** unit)}</span>)}
         </div>
-        <div className="plot" aria-hidden="true"
+        <div className="plot" aria-hidden="true" data-from={period.from} data-to={period.to}
           onPointerLeave={() => setHovered(null)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
@@ -277,6 +290,7 @@ export function Chart({ period, seconds, buckets, onZoom, mode, emptyMessage }: 
             </div>
           )}
         </div>
+        <GraphPlaybackButton {...playback} />
         {emptyMessage && <p className="chart-empty">{emptyMessage}</p>}
         <div className="x-axis" aria-hidden="true">
           {ticks.map((point) => (

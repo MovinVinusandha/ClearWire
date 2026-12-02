@@ -425,3 +425,9 @@ Verified the production Linux WebKit app at 700 × 600 and 1360 × 900 in both t
 Anchored bucket popups to the top of their bars and app popups to the top of their selected segments. The popup stays inside the graph and moves beside the mark when there is too little room above it. Selecting an app segment highlights that segment alone. Escape restores hover inspection and removes the highlight. The center pane stays visually quiet after pointer input while keyboard focus remains visible on graph controls.
 
 Verified placement against the rendered graph geometry, the exact segment highlight, Escape, and keyboard focus in the production Linux WebKit build at 1360 × 900 and 700 × 600. TypeScript, the locked production build, and diff checks passed. [Review screenshots](../target/app-usage-anchor-review) use a disposable recording. Next, review placement in the installed Ubuntu preview.
+
+## 2026-12-02 · Live zoom and graph playback
+
+Dragging across Speed or App Usage now changes the live window width and keeps its right edge at the clock. The same gesture in a historical range narrows the fixed dates. Added a square pause and play control in the graph's top-right corner. It appears on hover or keyboard focus. Pause holds the graph's data and time labels while the recording, sidebar, and Summary continue updating. Play immediately shows the latest frame and resumes normal refresh.
+
+Verified both views in the production Linux WebKit window with a disposable recording at 1360 × 900 and 700 × 600. Checked drag zoom, slider zoom, frozen graph data while new records reached Summary, Play catching up, fixed historical zoom, and keyboard activation. TypeScript, the locked production Tauri build, the calendar tests, and diff checks passed. [Review screenshots](../target/graph-playback-review) use synthetic traffic. Next, review the hover control in the installed Ubuntu preview.

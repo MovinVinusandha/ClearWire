@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed and App Usage keep following live traffic after a drag zoom. A hover-revealed pause and play control freezes or resumes the graph while recording continues.
+
 - Added App Usage to the center timeline. Compare recorded bytes by application in aligned stacked bands, inspect bucket and app usage in popups anchored to the bars, and zoom a live window while it continues to follow the clock. The existing bandwidth-rate view is now named Speed.
 
 - Replaced the sidebar peak-rate overview with a local calendar usage chart. Sent and received totals cover the displayed Hour, Day, Week, Month, or Year. Inspect exact bytes by pointer or keyboard, and select a column to open that interval in Graph or Map and Summary. The existing bottom row now navigates calendar periods and changes scale, and its middle button offers calendar, rolling, and custom ranges.
