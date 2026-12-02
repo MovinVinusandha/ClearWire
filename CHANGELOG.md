@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Improve Linux application icons for launchers with arguments, launchers that agree on a shared icon, and verified Flatpak and Snap deployments. Refresh cached icons and misses as installation metadata changes. Recognize supported browser launchers that hand off to a separate traffic-owning executable.
+
 - Keep the App Usage grid, bars, and time axis aligned as the center pane resizes. The plot stays in place while inspecting different buckets, and its vertical scale follows the tallest visible bar.
 
 - Speed and App Usage keep following live traffic after a drag zoom. A hover-revealed pause and play control freezes or resumes the graph while recording continues.
