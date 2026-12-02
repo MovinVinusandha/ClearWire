@@ -36,7 +36,7 @@ export function bandwidthLabel(rate: number | null) {
   return `${formatRate(rate / 1024 ** index)} ${units[index]}`;
 }
 
-export function axisCeiling(peak: number) {
+function axisCeiling(peak: number) {
   if (peak === 0) return 1;
   const interval = peak / 4;
   const magnitude = 10 ** Math.floor(Math.log10(interval));

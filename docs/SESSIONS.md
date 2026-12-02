@@ -431,3 +431,15 @@ Verified placement against the rendered graph geometry, the exact segment highli
 Dragging across Speed or App Usage now changes the live window width and keeps its right edge at the clock. The same gesture in a historical range narrows the fixed dates. Added a square pause and play control in the graph's top-right corner. It appears on hover or keyboard focus. Pause holds the graph's data and time labels while the recording, sidebar, and Summary continue updating. Play immediately shows the latest frame and resumes normal refresh.
 
 Verified both views in the production Linux WebKit window with a disposable recording at 1360 × 900 and 700 × 600. Checked drag zoom, slider zoom, frozen graph data while new records reached Summary, Play catching up, fixed historical zoom, and keyboard activation. TypeScript, the locked production Tauri build, the calendar tests, and diff checks passed. [Review screenshots](../target/graph-playback-review) use synthetic traffic. Next, review the hover control in the installed Ubuntu preview.
+
+## 2026-12-02 · Responsive App Usage plot
+
+Kept the App Usage background and bars on the same plot area as the window resizes. Reserved space for axis values and the bucket readout so changing units or inspecting empty buckets does not move the plot. The time labels and their grid guides use the width of the graph pane to switch to a compact layout.
+
+Verified the production Linux WebKit build at 1360 × 900, 950 × 720, 700 × 600, and the minimum 640 × 515. The plot, background grid, and time axis stayed aligned across resizing, bucket inspection, and changes from GB to B. TypeScript, the locked production build, and diff checks passed. [Review screenshots](../target/app-usage-resize-review) use synthetic data. Next, verify the same resize behavior in the installed Ubuntu preview.
+
+## 2026-12-02 · App Usage vertical scale
+
+Adjusted the App Usage Y-axis to keep about 5–9% headroom above the tallest visible bucket. Tick rounding follows the peak's magnitude so a small increase does not nearly double the scale. Speed keeps its existing scale.
+
+Verified the production Linux WebKit app at 700 × 600 and 1360 × 900. A 4.01 MB peak filled 94.6% of a 4.24 MB scale, and a 946 B peak stayed legible. The live scale increased as a new peak arrived and decreased after it scrolled out. TypeScript, the locked production build, and diff checks passed. [Review screenshots](../target/app-usage-scale-review) use synthetic data. Next, review the scale with typical live recordings in the installed Ubuntu preview.

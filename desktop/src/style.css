@@ -1052,10 +1052,13 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .map-read-error { position: absolute; z-index: 5; inset: 43px 8px auto; border: 1px solid var(--line); border-radius: 5px; }
 
 .usage-chart {
+  container: app-usage / inline-size;
   --usage-other: #788997;
   --usage-unattributed: #b78a5d;
 }
-.usage-plot { overflow: hidden; }
+.usage-chart .chart-body { grid-template-columns: 7ch minmax(0, 1fr); font-size: .85rem; }
+.usage-chart .x-axis { grid-row: 2; margin-inline: 1px; }
+.usage-plot { min-block-size: 0; overflow: hidden; }
 .usage-plot .gap { opacity: .55; }
 .usage-edge { stroke: var(--canvas); }
 .usage-cursor { background: color-mix(in srgb, var(--selection-edge) 22%, transparent); }
@@ -1070,7 +1073,20 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .usage-popup-counts dt { display: inline-flex; align-items: center; gap: 4px; }
 .usage-popup-counts .icon { width: 12px; height: 12px; }
 .usage-popup-empty { margin-top: 6px; }
-.usage-readout { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .83rem; }
+.usage-inspection { block-size: 3.4rem; }
+.usage-readout {
+  flex: 1;
+  min-width: 0;
+  max-block-size: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: .83rem;
+}
+@container app-usage (max-width: 460px) {
+  .usage-inspection { block-size: 5rem; }
+  .usage-chart .x-axis > span:not(:first-child, :last-child),
+  .usage-plot .chart-grid i { display: none; }
+}
 .usage-bounds { display: flex; flex-wrap: wrap; gap: 2px 7px; font-weight: 650; }
 .usage-bounds > span { color: var(--muted); font-weight: 400; }
 .usage-counts { display: flex; flex-wrap: wrap; gap: 1px 10px; }

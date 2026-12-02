@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Icon, TrafficIcon } from "./AppTree";
-import { axisCeiling, GraphPlaybackButton, type GraphPlayback } from "./Chart";
+import { GraphPlaybackButton, type GraphPlayback } from "./Chart";
 import {
   appName, applicationTarget, axisTime, byApplication, decimal, exactBytes, periodLabel, usageBytes,
   sumBytes, targetKey, volume, whole, type AppSeries, type Bucket, type ByteCounts, type History, type Period, type Target,
@@ -34,6 +34,14 @@ function seriesColor(series: AppSeries, colors: Map<string, number>, occupied: S
   colors.set(series.app, index);
   occupied.add(index);
   return palette[index];
+}
+
+function usageCeiling(peak: number) {
+  if (peak === 0) return 1;
+  // Round each tick step at a precision relative to the peak to keep headroom small.
+  const increment = 10 ** (Math.floor(Math.log10(peak)) - 2);
+  const intervals = levels.length - 1;
+  return Math.ceil((peak * 1.05) / (intervals * increment)) * intervals * increment;
 }
 
 function durationLabel(seconds: number) {
@@ -128,7 +136,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
       };
     });
     const slots = makeSlots(period, seconds, visible);
-    const ceiling = axisCeiling(Math.max(0, ...slots.map(({ total }) => Number(volume(total)))));
+    const ceiling = usageCeiling(Math.max(0, ...slots.map(({ total }) => Number(volume(total)))));
     return { slots, entries, ceiling };
   }, [period, seconds, series, catalog, selection, colors]);
   const unit = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log10(Math.max(1, ceiling)) / 3)));
@@ -223,12 +231,15 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
 
   function point(event: PointerEvent<HTMLDivElement>) {
     if (!seconds) return {};
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const fraction = (event.clientX - bounds.left) / bounds.width;
+    const surface = event.currentTarget;
+    const { clientWidth, clientHeight, clientLeft, clientTop } = surface;
+    if (!clientWidth || !clientHeight) return {};
+    const bounds = surface.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left - clientLeft) / clientWidth;
     const time = Math.max(period.from, Math.min(period.to - 1,
       Math.floor(period.from + duration * fraction)));
     const stamp = Math.floor(time / seconds) * seconds;
-    const pointerY = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
+    const pointerY = Math.max(0, Math.min(1, (event.clientY - bounds.top - clientTop) / clientHeight));
     const height = ceiling * (1 - pointerY);
     const slot = slots.find((candidate) => candidate.stamp === stamp);
     const layer = slot?.layers.find(({ lower, upper }) => height >= lower && height < upper);
@@ -283,7 +294,10 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
               : slot.layers.length ? `${periodLabel(slot)}. ${describe(slot.total)}` : "No recorded samples.");
           }}
           onPointerCancel={() => { setDrag(undefined); setHovered(undefined); }}>
-          <div className="chart-grid">{levels.map((level) => <span key={level} />)}</div>
+          <div className="chart-grid">
+            {levels.map((level) => <span key={level} />)}
+            {ticks.slice(1, -1).map((tick) => <i key={tick} style={{ left: percent(x(tick)) }} />)}
+          </div>
           <div className="chart-bars">
             {slots.filter((slot) => !slot.layers.length).map((slot) =>
               <div key={slot.stamp} className="chart-slot gap" style={guide(slot.from, slot.to)} />)}

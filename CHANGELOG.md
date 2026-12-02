@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the App Usage grid, bars, and time axis aligned as the center pane resizes. The plot stays in place while inspecting different buckets, and its vertical scale follows the tallest visible bar.
+
 - Speed and App Usage keep following live traffic after a drag zoom. A hover-revealed pause and play control freezes or resumes the graph while recording continues.
 
 - Added App Usage to the center timeline. Compare recorded bytes by application in aligned stacked bands, inspect bucket and app usage in popups anchored to the bars, and zoom a live window while it continues to follow the clock. The existing bandwidth-rate view is now named Speed.
