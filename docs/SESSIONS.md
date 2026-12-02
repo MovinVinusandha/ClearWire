@@ -264,3 +264,74 @@ Separate open checks
 
 - Milestone 6 event loss. Drive high-rate synthetic traffic and compare the helper's loss reports with measured payload totals.
 - Ubuntu fresh login. Verify the installed launcher in GNOME Wayland and the opted-in user service across logout and login.
+
+## 2026-12-02 · Milestone 8 offline destination map
+
+Created `feat/destination-map` at `e5f632c` after checking local and remote branches. Traffic opens in Graph. Map uses the same committed history response, selected app or endpoint, and half-open UTC interval as Graph and Summary. Interface selections stay in Graph. The map bundles Natural Earth boundaries, reads the user-supplied DB-IP Country Lite CSV locally, and groups by country code. Markers and the keyboard-accessible location list open the same endpoint details. Unplotted retains private, loopback, link-local and unresolved rows. The README documents setup, estimation limits, attribution and redistribution terms.
+
+Verified with the synthetic fixture over `[1796126400, 1796126412)` (2026-12-01 12:00:00 to 12:00:12 UTC). The selected atlas app and a second app shared an IPv4 address. Atlas had TCP and UDP on the same port, a plotted IPv6 peer, and four unplotted endpoints including scoped IPv6. Rows at the start were included and rows at the end were excluded.
+
+| Atlas selection | Sent B | Received B |
+| --- | ---: | ---: |
+| Plotted | 4,100 | 8,100 |
+| Unplotted | 450 | 850 |
+| Map sum, graph buckets, Summary and CLI | 4,550 | 8,950 |
+| Plotted after an in-range commit | 4,140 | 8,160 |
+| Unplotted after the same commit | 450 | 850 |
+| Map sum, graph buckets, Summary and CLI after the commit | 4,590 | 9,010 |
+
+Ran the production desktop in WebKitGTK on virtual X11 with only loopback networking. The world asset loaded locally and the webview resource list contained only app-local URLs. Switched Graph → Map → Graph while a SQLite write transaction held a refresh open. The selection, exact interval, tree expansion, and keyboard focus survived. Both views advanced to the new committed snapshot. Also verified rolling time, endpoint-only filtering, interface Graph fallback, keyboard activation with Enter and Space, and the missing and unreadable database states. The December 2026 DB-IP CSV loaded successfully. Every assigned country code in that release has a bundled marker. Checked 700 × 600 and 640 × 520 for horizontal overflow and captured synthetic screenshots at 1360 × 900 and 700 × 600.
+
+Root and desktop Rust formatting and Clippy with warnings denied, 12 root tests and six desktop tests, the locked CLI release and Tauri production builds, npm lockfile installation, TypeScript, packaging script syntax, and `git diff --check` passed.
+
+Built `traffic-monitor_0.1.0-preview.4_amd64.deb` with the existing script in a disposable Ubuntu 24.04.4 amd64 root. The archive is 4,151,056 bytes with SHA-256 `babd6dbdc2ea21ba299b81ecffe3e8187c4182dda02f5840dfa6b8ff3e4b3f0c`. Archive contents, both executables' library resolution, APT installation and dependency checks, and package verification passed. The installed CLI reproduced the fixture rows. The package check used an isolated build root, without a booted graphical Ubuntu login.
+
+The offline test used virtual X11 and synthetic geography. GNOME Wayland and dense long-history map rendering remain unverified. Next, measure Map opening and refresh latency against a 30-day synthetic recording with many countries and the full DB-IP CSV.
+
+## 2026-12-02 · Full-pane offline map visual revision
+
+Kept the uncommitted work on `feat/destination-map` at `e5f632c`. Map now fills the middle pane in both dimensions. The left toolbar holds Graph and Map, with time controls below the traffic overview. Summary contains connection and endpoint inspection, the keyboard destination list, Unplotted, totals and data credits. Device coordinates are entered in Summary and saved locally. Without a configured origin, the map shows destinations and offers setup. The fitted camera follows the selected traffic, and manual pan and zoom survive refresh.
+
+Sampled the supplied visual reference for cyan water, pale green lowlands, muted green terrain and dark teal connections. Recolored Natural Earth II v3.2.0 relief and added Natural Earth v5.1.2 rivers, lakes, borders and labels. The raster is 8,640 × 4,320 pixels. Country Lite CSV data still plots at country label positions. An optional DB-IP City Lite MMDB supplies approximate city points when a city name and valid coordinates are available. The renderer makes no provider requests. Connection curves are schematic geographic links.
+
+Used `scripts/destination-map-fixture.py --europe` with 15 synthetic city destinations and configured the device at latitude 46.9 and longitude 2.4 through Summary. Captured the production executable on virtual X11 with only loopback networking. At 970 × 515 and 1360 × 900, the map matched all four pane edges and the 15 destination labels fit without overlapping. Pointer selection opened Zurich details in Summary without resizing the map. The keyboard list opened Berlin. Dragging and wheel zoom stayed fixed through an in-range commit. Graph buckets, Summary and CLI agreed on 7,139,782 B sent and 20,550,390 B received before that commit, and 7,139,822 B sent and 20,550,450 B received afterward. Also checked missing origin, origin persistence after reopening, Unplotted, and interface fallback. The webview loaded only local resources.
+
+Root and desktop Rust formatting, Clippy, 12 root tests, six desktop tests, the npm lockfile install, TypeScript, the locked Tauri production build, antimeridian fitting, pointer-centered camera math and `git diff --check` passed.
+
+Built and verified `traffic-monitor_0.1.0-preview.5_amd64.deb` in the disposable Ubuntu 24.04.4 amd64 root. The 9,240,142-byte package has SHA-256 `6047259c144cdc870a88bd6a212245346ddda385e378c65cf65f649a682d860c`. Archive inspection, APT upgrade from preview.4, installation of the final archive, package integrity and library resolution passed. The packaged CLI matched the original country fixture. The Ubuntu check used an isolated build root.
+
+The visual test used synthetic city records and virtual X11. Natural Earth 1:50m limits detail at close zoom. Next, measure the full DB-IP City Lite startup cost and render latency for a dense long-history recording.
+
+## 2026-12-02 · Device location from a public IP
+
+Moved device location and map navigation to the left toolbar. The menu can detect the public IPv4 or IPv6 address with a user-initiated ipify request, look up an entered IP entirely offline, or accept coordinates. The local DB-IP tables supply the location estimate. The desktop saves the resulting coordinates. The map opens offline and plots recorded public destinations locally. Map lines link the device estimate to plotted destinations. A destination sharing the device estimate has a small display offset so both markers stay usable.
+
+Removed Connections and Unplotted Endpoints from Summary and kept the traffic tree, saved recordings, and bandwidth totals. On the production desktop with only loopback networking, tested invalid input, local IPv4 lookup, a synthetic detection response containing IPv6, device and destination markers at the same estimate, all 15 drawn connections, the shorter Summary, persistence, and interface fallback. The camera and accounting verification still agreed with the graph and CLI after a synthetic commit. The public IP service returned HTTP 200 with a permissive CORS header in the endpoint check. Automatic approval rejected a live desktop detection test because it would expose the requesting public IP to ipify. Next, verify the live button with authorization on a normal graphical session.
+
+Rust formatting, Clippy, 12 root tests, six desktop tests, npm lockfile installation, TypeScript, the locked Tauri build, Ubuntu 24.04.4 preview.6 archive, dependency and library checks, and `git diff --check` passed.
+
+## 2026-12-02 · On-map zoom controls and touchpad gestures
+
+Added zoom buttons to the bottom-right corner of Map. Wheel and touchpad scrolling zoom around the pointer. The Linux desktop directs native GTK pinch gestures that start over the map to its camera, keeping page scale fixed. Fit Destinations remains in the Device Location menu.
+
+On the locked production desktop in a loopback-only X11 session, checked the buttons, keyboard, scroll events, and injected two-finger GTK pinch events in both directions at 970 × 515 and 1360 × 900. The map retained its full pane size, the page scale stayed at 1, and traffic totals stayed fixed across zoom and the switch back to Graph. Root and desktop Rust formatting, Clippy, 12 root tests, six desktop tests, npm lockfile installation, TypeScript, the production build, and `git diff --check` passed.
+
+Built preview.7 in the disposable Ubuntu 24.04.4 amd64 root. Archive inspection, simulated installation, library resolution, and the packaged CLI fixture passed. The archive is 9,265,312 bytes and has SHA-256 `9f05a98d1b54ec08a7fc60f7eb371a65d321614e35a17e0bf3cb81a20e480e9a`. Next, verify gesture delivery from a physical touchpad under a normal Wayland session.
+
+## 2026-12-02 · Device location detection fallback
+
+Detection now retries with ipify’s IPv4 endpoint when the first request fails or the returned address lacks a local location. An explicit device lookup retries a missing or unreadable local database, and a successful reload also enables destination plotting on the next history refresh. Error messages separate network failure, unavailable database, and private addresses. Summary now explains when the current selection has no mappable destinations for lines.
+
+On the locked production desktop in an isolated X11 session, installed synthetic geolocation data after startup and verified that a retry loaded it without restarting. Simulated an IPv6 address with no match and a dual-stack request failure. Both successfully used the IPv4 fallback, and the map drew 15 visible paths. If both requests failed, a previously saved location and its lines stayed visible. An endpoint with no mapped destination kept its exact traffic totals and displayed the wider-range hint.
+
+Root and desktop Rust formatting, Clippy, 12 root tests, seven desktop tests, npm lockfile installation, TypeScript, the locked Tauri build and `git diff --check` passed. The Ubuntu preview.8 package passed archive, dependency simulation, library resolution and packaged CLI fixture checks. Its SHA-256 is `6c7fb37bda92a492014e502bd01e80af0e55497f00973a36e7b738be8e1b8646`. Live public-IP detection on the affected device remains unverified. Next, check the exact Device Location status in preview.8 if detection still fails on that network.
+
+## 2026-12-02 · Centered map and shared Summary
+
+Map now starts one automatic public-IP lookup per app session when opened without a saved device location. The lookup uses ipify and the local DB-IP database. Saved and manually entered coordinates still apply. The default camera centers and zooms around the device across the full middle pane. Center on Device resets that view, while Fit Destinations shows the full set of plotted locations.
+
+Moved Graph and Map to the top center of the middle pane. At compact widths, the right pane stays to the right in both views. Summary has the same Total Bandwidth, Active Period, and Top Applications sections. Map destination details remain accessible from the left toolbar or by clicking a map marker.
+
+Verified on the production desktop at 970 × 515, 700 × 600, and 1360 × 900. Synthetic public-IP detection ran once, centered the laptop, and drew 15 paths. The map touched all four pane edges and Summary markup and totals matched across Graph and Map. Fit Destinations, Center on Device, and marker inspection also passed. The test used synthetic responses in a loopback-only session. Live IP detection remains unverified.
+
+Rust formatting, Clippy, 12 root tests, seven desktop tests, npm install, TypeScript, the locked Tauri build, and `git diff --check` passed. The Ubuntu preview.9 archive passed dependency simulation, library resolution, and the packaged CLI fixture. Its SHA-256 is `a01690bd6c288dbf74ec54403e27e5fbc6b11657b7ee779799a980387a35d5e8`.

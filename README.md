@@ -109,21 +109,72 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 
 The window opens the [default recorder database](#record-and-query-local-usage) read-only and shows the last five minutes. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
 
-The tree, graph and summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded traffic timestamp.
+The tree, graph, map, and Summary refresh together about once a second for every time range. Exact ranges and chart zoom keep their selected dates and include new commits inside those dates. The footer shows the latest recorded traffic timestamp.
 
 Select an application in the tree, then expand it to select an endpoint. The tree, rankings, graph, and Summary use the same selection and time range. The arrow keys move and expand branches, and Enter or Space selects the focused row. Open **Interfaces** to select a recorded interface by name, including one that has since disconnected.
 
-Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed desktop entry that launches the executable directly can supply its display name and icon. The timeline falls back to the recorded Linux process name and a generic icon when that match is uncertain. The Summary shows the recorded name, verified path when available, and matched desktop entry. Search by display name, recorded process name, destination label or raw endpoint.
+Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed desktop entry that launches the executable directly can supply its display name and icon. The timeline falls back to the recorded Linux process name and a generic icon when that match is uncertain. The tree shows the verified executable path when available. Search by display name, recorded process name, destination label or raw endpoint.
 
-Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` appears alongside the raw endpoint. Summary identifies the local naming source and lists the aliases when an IP has several local names. Those aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
+Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` appears alongside the raw endpoint. Local aliases describe the address and carry no evidence of a domain the application requested. Metadata is cached for the desktop session. Restart the desktop to pick up changes to desktop entries or hosts-file names. Labels work offline without DNS or packet-content requests.
 
-The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** below the main graph, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
+The graph, tree, and summary use the same UTC interval, including Start and excluding End. Use **Time Zoom** in the sidebar, drag across the graph, or select the sidebar overview to zoom to the peak. The sidebar time controls also step between time windows, zoom in or out, and accept exact dates. **Last 5 Minutes**, **Last Hour**, and **Last Day** move with the clock. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data. Use **Previous Bucket** and **Next Bucket** beside the graph readout to inspect exact bytes and rates by keyboard.
 
 Tab to the bucket readout before the stepper buttons to read its UTC timestamp, rates, and exact bytes. Rates are recorded bytes divided by the bucket duration in seconds and by 1,024, including for a shorter final bucket. The selection panel shows exact recorded bytes. A hatched bucket has no stored delta for the selection. A missing direction in a recorded bucket shows as unavailable. The recorder only stores deltas when a counter changes, so idle periods and gaps in sampling can look alike.
 
-The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. For application traffic, **Bandwidth Total** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
+The graph labels its logarithmic scale when a spike would otherwise flatten smaller rates. The sidebar overview shows each direction's peak recorded rate per column on separate scales. Choose **Area** or **Stacked Bar** in the graph toolbar. Hover over either chart for timestamp, rate, and exact bytes. For application traffic, **Total Bandwidth** shows sent and received bytes for the current selection and time window. Choose an entry in **Top Applications** to reveal it in the tree and inspect its traffic.
 
-An interface's **Recorded Usage** matches `history --interface NAME` for the same interval. Each interface has its own counters. A transfer over a VPN can appear in both the tunnel and the underlying device's history.
+An interface’s **Total Bandwidth** matches `history --interface NAME` for the same interval. Each interface has its own counters. A transfer over a VPN can appear in both the tunnel and the underlying device's history.
+
+### Explore destinations on the offline map
+
+Select an application or endpoint, choose a time range, and open **Map** at the top center of the middle pane. **Graph** is the default. Switching views keeps the selected traffic, time range, and tree expansion. Both views and Summary use the same committed snapshot and half-open UTC interval. Summary shows Total Bandwidth, Active Period, and Top Applications in both views. Interface selections stay in Graph.
+
+The map fills the middle pane. Use **−** and **+** in the bottom-right corner to zoom. Two-finger scrolling and pinching on the touchpad zoom around the pointer. Drag or use the arrow keys to pan, and use the keyboard **+** and **−** when the map has focus. The map opens centered and zoomed around the device estimate. Use **Home** or **Center on Device** to return to that view. **Fit Destinations** shows all plotted locations. Background refresh preserves manual pan and zoom. Click a marker or select a place under **Destinations** in the left toolbar to inspect full IP, port, protocol, IPv6 scope, application and sent and received bytes. Private, shared, loopback, link-local, and unresolved endpoints remain in the traffic tree and totals.
+
+When you first open Map without a saved device location, Traffic Monitor asks ipify for your public IP and looks up its location in the local database. Open **Device Location** in the left toolbar to retry with **Detect Public IP** or change a saved estimate. If the first request fails or the returned address has no local match, it tries ipify’s IPv4 endpoint. You can also enter a public IPv4 or IPv6 address with **Use IP**, or enter coordinates directly. Traffic Monitor saves only the coordinates for the laptop marker. The lines connect that approximate origin to mapped destinations in the selected time range. If you see the laptop but no lines, choose **All observed application traffic** and a wider time range. They are schematic geographic links. A VPN or proxy can affect the detected location. The basemap and recorded endpoint plotting work offline. Automatic device detection requires internet access. [ipify endpoint documentation](https://www.ipify.org/).
+
+#### Install a local geolocation database
+
+Download either or both editions from [DB-IP Lite](https://db-ip.com/db/lite.php). Save each uncompressed file under `${XDG_DATA_HOME:-$HOME/.local/share}/io.traffic-monitor.desktop/`.
+
+| Download | Local filename | Precision |
+| --- | --- | --- |
+| IP to City Lite, MMDB | `dbip-city-lite.mmdb` | Approximate city coordinates when a city record supplies them |
+| IP to Country Lite, CSV | `dbip-country-lite.csv` | Country label position |
+
+For example, after downloading a monthly archive:
+
+```sh
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/io.traffic-monitor.desktop"
+mkdir -p "$data_dir"
+gzip -dc /path/to/dbip-city-lite-YYYY-MM.mmdb.gz > "$data_dir/dbip-city-lite.mmdb"
+```
+
+If the database was missing or unreadable, retry the lookup in **Device Location** after installing it. Restart Traffic Monitor after replacing a database that is already loaded. It tries the city database first and uses a country estimate when the source only has country information. The country CSV can also resolve addresses absent from the city database. If the files are missing or unreadable, the map still renders and the traffic tree and totals retain those endpoints. Lookups and rendering are local, with no remote tiles or address requests.
+
+DB-IP estimates can reflect a CDN, VPN, or proxy, and address assignments can change. City pins depict approximate geographic estimates and country pins use representative label positions. Both DB-IP Lite datasets are user-supplied and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which permits redistribution under its attribution and license terms. The **Destinations** popover credits **IP Geolocation by DB-IP**. [DB-IP licensing and downloads](https://db-ip.com/db/lite.php).
+
+The offline basemap uses the recolored [Natural Earth II shaded relief and water raster](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-natural-earth-2/) v3.2.0 at 1:50m. Natural Earth v5.1.2 vector layers provide land boundaries, rivers, lakes, populated places and country positions. Country positions also use 1:10m data for a few small territories. The rendering uses an equirectangular image with longitude scaled for the latitude of the fitted view. Natural Earth depicts de facto boundaries. Its files are public domain and may be redistributed. [Natural Earth terms of use](https://www.naturalearthdata.com/about/terms-of-use/).
+
+#### Try the map with synthetic data
+
+Build the desktop as above and run these commands from the repository root. Run `cargo build --release --locked` for the CLI comparison. The fixture writes to a temporary directory and uses synthetic addresses and country assignments.
+
+```sh
+work=$(mktemp -d)
+python3 scripts/destination-map-fixture.py "$work"
+XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" \
+    ./desktop/src-tauri/target/release/traffic-monitor-desktop
+```
+
+Apply the custom UTC range **2026-12-01 12:00:00** to **2026-12-01 12:00:12**. Then select **atlas** and open **Map**. Plotted traffic is **4,100 B sent** and **8,100 B received**. The remaining **450 B sent** and **850 B received** stay in the overall totals. Graph buckets, Summary, and the atlas rows in CLI history agree on **4,550 B sent** and **8,950 B received**.
+
+```sh
+./target/release/traffic-monitor history --db "$work/state/traffic-monitor/usage.sqlite3" \
+    --from 1796126400 --to 1796126412
+```
+
+For the European visual fixture, run the same commands with `python3 scripts/destination-map-fixture.py --europe "$work"` in a fresh temporary directory. Apply the same UTC range, select **atlas-demo**, and enter **46.9 latitude, 2.4 longitude** under **Device Location → Enter Coordinates**. To test the local IP lookup, use the synthetic address **192.0.2.10** in the same menu. The fixture uses documentation addresses and a tiny synthetic city database. Its positions and traffic exist for visual testing.
 
 ## Run locally
 
@@ -249,7 +300,7 @@ cargo run --locked -- history --db "$db" --from "$from" --to "$to"
 cargo run --locked -- history --db "$db" --from "$from" --to "$to" --interface lo
 ```
 
-The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. The desktop tree and Summary identify TCP and UDP explicitly. CLI history keeps the preview format, with a `UDP` suffix on UDP endpoints. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
+The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. The desktop tree and map destination details identify TCP and UDP explicitly. CLI history keeps the preview format, with a `UDP` suffix on UDP endpoints. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
 
 For sampled TCP, each delta uses the lowest visible owning PID at the newer sample. The recorder matches descriptors and reads the process name and executable through the same open `/proc` process directory, which guards against PID reuse during lookup. If the owner is visible but the executable path cannot be verified, history groups those bytes by the recorded process name. If no owner is visible, history records the bytes under **Unattributed**. When a process exits before sampling, already committed rows keep their original identity. The collector can miss a short connection completely or record counters for a surviving socket without a visible owner.
 
@@ -307,7 +358,6 @@ For the default collector, run `python3 scripts/flow-fixture.py --recorder "$PWD
 
 ## Product direction
 
-1. Add geographic context and a map to the Traffic timeline.
-2. Share the UI and history model across platforms, with native collectors for Windows and macOS.
+1. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).

@@ -16,13 +16,14 @@ type Props = {
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
   toolbar: ReactNode;
+  viewControls: ReactNode;
   search: string;
   onSearch: (value: string) => void;
   reveal?: { key: string };
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, viewControls, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focusedTarget, setFocusedTarget] = useState<Target>();
@@ -137,6 +138,7 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
   return (
     <aside className="tree-panel" aria-labelledby="tree-title">
       <div className="tree-heading">
+        {viewControls}
         <div className="tree-search">
           <label className="search">
             <Icon name="search" />

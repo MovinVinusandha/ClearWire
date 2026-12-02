@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- Added a full-pane offline destination map with shaded relief, waterways, and city labels. Switch between Graph and Map from the top center for the same selection and interval. Both views show Total Bandwidth, Active Period, and Top Applications in Summary. Map automatically locates and centers on the device when no location is saved. The Device Location menu can look up the public IP or accept coordinates to draw geographic links. Detection retries over IPv4 when the first lookup fails and can load a newly installed database. Local DB-IP data supplies country or city estimates, and refresh preserves manual pan and zoom. Use the on-map zoom buttons, two-finger scrolling, or touchpad pinch to change the map scale. Interface history stays in Graph.
+
 - Group Linux traffic by verified executable path when available. The timeline shows installed application names and icons for reliable matches and preserves older process-name-only history. Paths distinguish programs that share a name, and CLI history includes them.
-- Show local hosts-file labels in the Traffic tree and rankings alongside raw endpoints and protocols. Summary shows the exact endpoint and the naming source, including aliases when an address has several local names.
+- Show local hosts-file labels in the Traffic tree and rankings alongside raw endpoints and protocols. The tree preserves the raw endpoint and transport protocol.
 
 - Added opt-in Linux eBPF recording for IPv4 and IPv6 UDP and short-lived TCP by application and remote endpoint. The CLI and desktop distinguish TCP and UDP on the same port, and recorder status shows the active application coverage. The packaged user service continues to use unprivileged TCP polling.
 

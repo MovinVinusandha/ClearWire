@@ -64,7 +64,7 @@ fn hosts(contents: &str) -> HashMap<ScopedIp, HostNames> {
         .collect()
 }
 
-fn endpoint_ip(remote: &str) -> Option<ScopedIp> {
+pub(crate) fn endpoint_ip(remote: &str) -> Option<ScopedIp> {
     let address = remote
         .strip_suffix(" UDP")
         .unwrap_or(remote)

@@ -13,3 +13,4 @@ tauri-plugin-dialog = { version = "2", default-features = false, features = ["gt
 traffic-monitor = { path = "../.." }
 gtk = "0.18"
 base64 = "0.23"
+maxminddb = "0.31.0"

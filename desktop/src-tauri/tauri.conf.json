@@ -16,11 +16,11 @@
         "width": 1360,
         "height": 900,
         "minWidth": 640,
-        "minHeight": 520
+        "minHeight": 515
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://api64.ipify.org https://api.ipify.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

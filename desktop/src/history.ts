@@ -13,7 +13,18 @@ export type Target =
   | { kind: "interface"; name: string };
 
 export type ByteCounts = { received: string | null; sent: string | null };
-export type Destination = ByteCounts & { app: string | null; remote: string; processNames: string[]; hostNames: HostNames | null };
+export type GeoStatus = "ready" | "missing" | "invalid";
+export type Location =
+  | { kind: "country"; code: string }
+  | { kind: "city"; code: string; name: string; latitude: number; longitude: number }
+  | { kind: "private" | "loopback" | "linkLocal" | "unresolved" };
+export type Destination = ByteCounts & {
+  app: string | null;
+  remote: string;
+  processNames: string[];
+  hostNames: HostNames | null;
+  location: Location | null;
+};
 export type Bucket = ByteCounts & { from: number };
 export type History = {
   path: string;
@@ -21,6 +32,7 @@ export type History = {
   period: Period | null;
   destinations: Destination[];
   applications: AppLabels;
+  geolocation: GeoStatus | null;
   interfaces: string[];
   interfaceTotals: ByteCounts | null;
   bucketSeconds: number;

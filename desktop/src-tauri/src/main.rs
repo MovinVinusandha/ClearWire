@@ -7,7 +7,9 @@ use std::{
 
 use tauri::Manager;
 
+mod geolocation;
 mod labels;
+mod map_input;
 mod recording;
 mod storage;
 
@@ -62,6 +64,7 @@ struct Destination {
     remote: String,
     process_names: BTreeSet<String>,
     host_names: Option<labels::HostNames>,
+    location: Option<geolocation::Location>,
     #[serde(flatten)]
     bytes: ByteCounts,
 }
@@ -81,6 +84,7 @@ struct History {
     period: Option<Period>,
     destinations: Vec<Destination>,
     applications: HashMap<String, labels::AppLabel>,
+    geolocation: Option<geolocation::DatabaseStatus>,
     interfaces: Vec<String>,
     interface_totals: Option<ByteCounts>,
     bucket_seconds: i64,
@@ -110,7 +114,16 @@ async fn read_history(
     target: Target,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
+        let include_locations = !matches!(target, Target::Interface { .. });
         let mut history = read(path, period, target)?;
+        if include_locations {
+            let data_dir = app.path().app_data_dir().ok();
+            let database = geolocation::database(data_dir.as_deref(), false);
+            history.geolocation = Some(database.status);
+            for row in &mut history.destinations {
+                row.location = Some(geolocation::locate(&row.remote, &database));
+            }
+        }
         let (send, receive) = mpsc::sync_channel(1);
         app.run_on_main_thread(move || {
             labels::LABELS.with_borrow_mut(|labels| {
@@ -182,6 +195,7 @@ fn read(
         interfaces: snapshot.interfaces,
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
         applications: HashMap::new(),
+        geolocation: None,
         destinations: snapshot
             .destinations
             .into_iter()
@@ -190,6 +204,7 @@ fn read(
                 remote: row.remote,
                 process_names: row.process_names,
                 host_names: None,
+                location: None,
                 bytes: row.bytes.into(),
             })
             .collect(),
@@ -205,12 +220,56 @@ fn read(
     })
 }
 
+#[tauri::command]
+async fn locate_device(
+    app: tauri::AppHandle,
+    address: String,
+) -> Result<geolocation::Location, String> {
+    let address = address
+        .trim()
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| "Enter a valid public IPv4 or IPv6 address.".to_owned())?;
+    let path = app.path().app_data_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        use geolocation::{DatabaseStatus, Location};
+
+        let database = geolocation::database(path.as_deref(), true);
+        match database.status {
+            DatabaseStatus::Missing => {
+                return Err("Install a local DB-IP database, then try the IP lookup again.")
+            }
+            DatabaseStatus::Invalid => return Err(
+                "The local DB-IP database is unreadable. Replace it and try the IP lookup again.",
+            ),
+            DatabaseStatus::Ready => {}
+        }
+        match geolocation::locate_ip(address, &database) {
+            Location::Private | Location::LinkLocal | Location::Loopback => {
+                Err("That IP is local. Enter your public IP or use coordinates.")
+            }
+            location => Ok(location),
+        }
+    })
+    .await
+    .map_err(|_| "Could not look up the device location.".to_owned())?
+    .map_err(str::to_owned)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(map_input::MapInput::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                map_input::connect(window)?;
+            }
+            Ok(())
+        })
         .manage(Mutex::new(recording::Recording::default()))
         .invoke_handler(tauri::generate_handler![
             read_history,
+            locate_device,
+            map_input::set_map_bounds,
             recording::recording,
             storage::history_storage,
             storage::preview_history_retention,

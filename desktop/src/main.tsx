@@ -4,9 +4,10 @@ import { HistoryStorage } from "./HistoryStorage";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { Chart, Overview, type ChartMode } from "./Chart";
+import { DestinationMap, DeviceLocation, groupDestinations, MapInspector, readOrigin, saveOrigin, type Navigation } from "./DestinationMap";
 import {
   ALL, appName, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
-  parseDateInput, periodLabel, rawEndpoint, readableBytes, refreshTarget, sumBytes, targetDetail, targetKey, targetName, volume,
+  parseDateInput, periodLabel, readableBytes, refreshTarget, sumBytes, targetDetail, targetKey, targetName, volume,
   type ByteCounts, type History, type Target, type Period,
 } from "./history";
 import { defaultWindowSeconds, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
@@ -243,10 +244,6 @@ function Summary({ history, totals, selection, onSelect }: {
   const applications = [...byApplication(catalog)].map(([app, rows]) => ({
     target: applicationTarget(app, rows, history?.applications ?? {}), bytes: sumBytes(rows),
   }));
-  const destinations = destinationsFor(catalog, selection).map((row) => ({
-    target: { ...selection, kind: "endpoint", app: row.app, remote: row.remote, hostNames: row.hostNames } as Target,
-    bytes: row,
-  }));
   const currentApp = selection.kind === "endpoint" ? targetKey({ kind: "app", app: selection.app }) : targetKey(selection);
   const context = selection.kind === "endpoint" && selection.hostNames?.names.length !== 1
     ? appName(selection) : targetName(selection);
@@ -258,39 +255,8 @@ function Summary({ history, totals, selection, onSelect }: {
         <p className="summary-name" translate="no" title={context}>{context}</p>
       </header>
       <div className="summary-content">
-        {(selection.kind === "app" || selection.kind === "endpoint") && (
-          <dl className="selection-details" aria-label="Selection details">
-            {selection.kind === "endpoint" && (
-              <>
-                <div><dt>Endpoint</dt><dd translate="no">{rawEndpoint(selection.remote)}</dd></div>
-                {selection.hostNames && <div>
-                  <dt>Name source</dt>
-                  <dd translate="no">
-                    <code>{selection.hostNames.source}</code>
-                    {selection.hostNames.names.length > 1 && (
-                      <span className="selection-aliases">Local names for this IP: {selection.hostNames.names.join(", ")}</span>
-                    )}
-                  </dd>
-                </div>}
-                <div><dt>Application</dt><dd translate="no">{appName(selection)}</dd></div>
-              </>
-            )}
-            {selection.processNames?.length ? <div>
-              <dt>Recorded process</dt><dd translate="no">{selection.processNames.join(", ")}</dd>
-            </div> : null}
-            {selection.app?.startsWith("exe:") && <div>
-              <dt>Executable</dt><dd translate="no">{selection.app.slice(4)}</dd>
-            </div>}
-            {selection.appLabel?.desktop_id && <div>
-              <dt>Desktop entry</dt><dd translate="no">{selection.appLabel.desktop_id}</dd>
-            </div>}
-            {selection.app?.startsWith("name:") && <div>
-              <dt>Identity</dt><dd>Process name only</dd>
-            </div>}
-          </dl>
-        )}
         <section className="bandwidth-summary" aria-labelledby="bandwidth-total-title">
-          <h3 id="bandwidth-total-title">{selection.kind === "interface" ? "Recorded Usage" : "Bandwidth Total"}</h3>
+          <h3 id="bandwidth-total-title">Total Bandwidth</h3>
           <dl className="totals">
             {directions.map((key) => (
               <div className={`total-card ${key}`} key={key}>
@@ -312,14 +278,8 @@ function Summary({ history, totals, selection, onSelect }: {
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
         </section>
-        {history && selection.kind !== "interface" && (
-          <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
-            onSelect={onSelect} />
-        )}
-        {history && selection.kind === "app" && (
-          <RankedTraffic title="Busiest Destinations" rows={destinations} selected={targetKey(selection)}
-            onSelect={onSelect} />
-        )}
+        <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
+          onSelect={onSelect} />
       </div>
     </aside>
   );
@@ -331,11 +291,19 @@ function App() {
   });
   const [expanded, setExpanded] = useState(() => new Set(["all", "interfaces"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
+  const [view, setView] = useState<"graph" | "map">("graph");
+  const [origin, setOrigin] = useState(readOrigin);
+  const [revealLocation, setRevealLocation] = useState(0);
+  const destinationsPanel = useRef<HTMLDivElement>(null);
+  const [mapSelection, setMapSelection] = useState<string>();
+  const [navigation, setNavigation] = useState<Navigation>();
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
   const { history, error, pending, shown } = useTraffic(request);
   const selection = refreshTarget(request.target, shown);
+  const mapAvailable = selection.kind !== "interface";
+  const showMap = view === "map" && mapAvailable;
   const rangePeriod = shown?.period ?? ("period" in request.range ? request.range.period : null);
   const rangeBounds = shown?.bounds ?? null;
 
@@ -365,9 +333,22 @@ function App() {
     changeRange({ period });
   }
 
+  const selectedDestinations = destinationsFor(history?.destinations ?? [], selection);
+  const mapTraffic = showMap ? groupDestinations(selectedDestinations) : undefined;
+  const activeLocation = mapSelection && mapTraffic?.some(({ id }) => id === mapSelection)
+    ? mapSelection : mapTraffic?.[0]?.id ?? "";
+
+  function inspectLocation(id: string, fromMap = false) {
+    setMapSelection(id);
+    setNavigation({ kind: "destination", id });
+    if (fromMap) {
+      destinationsPanel.current?.showPopover();
+      setRevealLocation((previous) => previous + 1);
+    }
+  }
   const currentTotals = selection.kind === "interface"
     ? history?.interfaceTotals ?? { received: null, sent: null }
-    : sumBytes(destinationsFor(history?.destinations ?? [], selection));
+    : sumBytes(selectedDestinations);
 
   return (
     <>
@@ -376,6 +357,27 @@ function App() {
         <AppTree destinations={shown?.destinations ?? []} applications={shown?.applications ?? {}} interfaces={shown?.interfaces ?? []}
           selection={selection} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
+          viewControls={(
+            <div className="tree-view-row">
+              <DeviceLocation enabled={showMap} origin={origin} onNavigate={setNavigation}
+                onChange={(value) => { saveOrigin(value); setOrigin(value); setNavigation({ kind: "home" }); }} />
+              {mapTraffic && <>
+                <button type="button" className="device-location-trigger" popoverTarget="map-destinations"
+                  aria-haspopup="dialog">Destinations</button>
+                <div className="map-device-popover" ref={destinationsPanel} id="map-destinations" popover="auto"
+                  role="dialog" aria-label="Map destinations">
+                  {!history && (
+                    <p className="map-notice" role="status">
+                      {pending ? "Loading traffic…" : error?.kind === "missing" ? "History database missing." : "Could not read traffic history."}
+                    </p>
+                  )}
+                  {error && history && <p className="map-notice" role="status">Showing the last loaded traffic.</p>}
+                  <MapInspector groups={mapTraffic} active={activeLocation} applications={history?.applications ?? {}}
+                    status={history?.geolocation ?? null} hasOrigin={origin !== null} reveal={revealLocation} onSelect={inspectLocation} />
+                </div>
+              </>}
+            </div>
+          )}
           toolbar={(
             <button type="button" className="icon-button refresh-traffic" title="Refresh Traffic"
               aria-label="Refresh Traffic" onClick={() => setRequest((previous) => ({ ...previous }))}>
@@ -396,6 +398,7 @@ function App() {
                 <Overview period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
                   onZoom={changePeriod} />
               )}
+              {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
               <RangeControls period={rangePeriod} bounds={rangeBounds} range={request.range}
                 pending={pending} onChange={changeRange} />
               {rangeBounds ? (
@@ -412,67 +415,76 @@ function App() {
             return next;
           })} />
         <main className="center-panel" id="traffic" tabIndex={-1} data-refresh-focus>
-          <header className="chart-heading">
-            <div className="chart-heading-row">
-              <h1 id="chart-title">Traffic</h1>
-              <div className="chart-mode" role="group" aria-label="Chart style">
-                <button type="button" aria-pressed={chartMode === "area"} onClick={() => setChartMode("area")}>
-                  Area
-                </button>
-                <button type="button" aria-pressed={chartMode === "stacked"} onClick={() => setChartMode("stacked")}>
-                  Stacked Bar
-                </button>
-              </div>
-            </div>
-            <p className="chart-context">
-              <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
-              {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
-            </p>
-            <div className="history-controls">
-              <RecordingControls />
-              <HistoryStorage />
-            </div>
-          </header>
+          <div className="chart-mode traffic-view-controls" role="group" aria-label="Traffic view">
+            <button type="button" aria-pressed={!showMap} onClick={() => { setNavigation(undefined); setView("graph"); }}>Graph</button>
+            <button type="button" aria-pressed={showMap} onClick={() => setView("map")} disabled={!mapAvailable}
+              title={mapAvailable ? undefined : "Interface history has no destination breakdown"}>Map</button>
+          </div>
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {selectionAnnouncement}
           </div>
-          {error && history && (
-            <p className="refresh-message" role="status">Showing the last loaded traffic. Refresh will retry automatically.</p>
-          )}
-          {pending && !history ? (
-            <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
-              <h2>Loading traffic…</h2>
-            </div>
-          ) : error && !history ? (
-            <div className="center-state" role="alert">
-              <span className="state-mark"><Icon name="database" /></span>
-              {error.kind === "missing" ? (
-                <>
-                  <h2>History Database Missing</h2>
-                </>
-              ) : (
-                <>
-                  <h2>Could Not Read History</h2>
-                  <p>Check file permissions. Traffic will try again automatically.</p>
-                  <p className="path-detail">{error.message}</p>
-                </>
-              )}
-            </div>
-          ) : history?.period ? (
-            <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
-              onZoom={changePeriod} mode={chartMode}
-              emptyMessage={!history.buckets.length
-                ? selection.kind === "interface" ? "No recorded usage for this interface"
-                  : history.destinations.length ? "No traffic for this selection"
-                  : "No recorded application traffic in this interval"
-                : undefined} />
-          ) : (
-            <div className="center-state">
-              <span className="state-mark"><Icon name="pulse" /></span>
-              <h2>No Recorded Traffic</h2>
-            </div>
-          )}
-          {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds} onChange={changePeriod} />}
+          {mapTraffic ? (
+            <DestinationMap key={targetKey(selection)} groups={mapTraffic} active={activeLocation}
+              origin={origin} navigation={navigation} onSelect={(id) => inspectLocation(id, true)} />
+          ) : <>
+            <header className="chart-heading">
+              <div className="chart-heading-row">
+                <h1 id="chart-title">Traffic</h1>
+                <div className="chart-mode" role="group" aria-label="Chart style">
+                  <button type="button" aria-pressed={chartMode === "area"} onClick={() => setChartMode("area")}>
+                    Area
+                  </button>
+                  <button type="button" aria-pressed={chartMode === "stacked"} onClick={() => setChartMode("stacked")}>
+                    Stacked Bar
+                  </button>
+                </div>
+              </div>
+              <p className="chart-context">
+                <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
+                {rangePeriod && <span title={periodLabel(rangePeriod)}>{periodLabel(rangePeriod)}</span>}
+              </p>
+              <div className="history-controls">
+                <RecordingControls />
+                <HistoryStorage />
+              </div>
+            </header>
+            {error && history && (
+              <p className="refresh-message" role="status">Showing the last loaded traffic. Refresh will retry automatically.</p>
+            )}
+            {pending && !history ? (
+              <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
+                <h2>Loading traffic…</h2>
+              </div>
+            ) : error && !history ? (
+              <div className="center-state" role="alert">
+                <span className="state-mark"><Icon name="database" /></span>
+                {error.kind === "missing" ? (
+                  <>
+                    <h2>History Database Missing</h2>
+                  </>
+                ) : (
+                  <>
+                    <h2>Could Not Read History</h2>
+                    <p>Check file permissions. Traffic will try again automatically.</p>
+                    <p className="path-detail">{error.message}</p>
+                  </>
+                )}
+              </div>
+            ) : history?.period ? (
+              <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
+                onZoom={changePeriod} mode={chartMode}
+                emptyMessage={!history.buckets.length
+                  ? selection.kind === "interface" ? "No recorded usage for this interface"
+                    : history.destinations.length ? "No traffic for this selection"
+                    : "No recorded application traffic in this interval"
+                  : undefined} />
+            ) : (
+              <div className="center-state">
+                <span className="state-mark"><Icon name="pulse" /></span>
+                <h2>No Recorded Traffic</h2>
+              </div>
+            )}
+          </>}
         </main>
         <Summary history={history} totals={history ? currentTotals : undefined}
           selection={selection} onSelect={(target) => select(target, true)} />
