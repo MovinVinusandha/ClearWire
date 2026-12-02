@@ -1,19 +1,7 @@
 import { useState } from "react";
 import { Icon } from "./AppTree";
 import { columnLabel, localIntervalText, samePeriod, type CalendarScale } from "./calendar";
-import { decimal, directions, directionLabel, exactBytes, sumBytes, type Bucket, type Period } from "./history";
-
-const units = ["B", "KB", "MB", "GB"];
-
-function usageBytes(bytes: string) {
-  let amount = Number(bytes);
-  let unit = 0;
-  while (amount >= 1000 && unit < units.length - 1) {
-    amount /= 1000;
-    unit++;
-  }
-  return unit === 0 ? exactBytes(bytes) : `${decimal.format(amount)}\u00a0${units[unit]}`;
-}
+import { directions, directionLabel, exactBytes, sumBytes, usageBytes, type Bucket, type Period } from "./history";
 
 function inspection(bucket: Bucket | undefined, future: boolean, loaded: boolean) {
   if (future) return "Future interval";

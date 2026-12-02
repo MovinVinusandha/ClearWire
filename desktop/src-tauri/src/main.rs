@@ -77,6 +77,13 @@ struct Bucket {
 }
 
 #[derive(Serialize)]
+struct AppSeries {
+    app: Option<String>,
+    other: bool,
+    buckets: Vec<Bucket>,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct History {
     path: String,
@@ -90,6 +97,7 @@ struct History {
     bucket_seconds: i64,
     buckets: Vec<Bucket>,
     calendar: Vec<Bucket>,
+    app_usage: Vec<AppSeries>,
 }
 
 #[derive(Serialize)]
@@ -114,10 +122,18 @@ async fn read_history(
     period: Option<Period>,
     target: Target,
     calendar: Option<Vec<Period>>,
+    app_usage_span: Option<i64>,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let include_locations = !matches!(target, Target::Interface { .. });
-        let mut history = read(path, period, target, calendar.unwrap_or_default())?;
+        let include_locations =
+            app_usage_span.is_none() && !matches!(target, Target::Interface { .. });
+        let mut history = read(
+            path,
+            period,
+            target,
+            calendar.unwrap_or_default(),
+            app_usage_span,
+        )?;
         if include_locations {
             let data_dir = app.path().app_data_dir().ok();
             let database = geolocation::database(data_dir.as_deref(), false);
@@ -156,6 +172,7 @@ fn read(
     period: Option<Period>,
     target: Target,
     calendar: Vec<Period>,
+    app_usage_span: Option<i64>,
 ) -> Result<History, ReadError> {
     let path = match path {
         Some(path) => path,
@@ -185,7 +202,7 @@ fn read(
         .map(|period| Range::new(period.from, period.to))
         .collect::<Result<Vec<_>, _>>()
         .map_err(ReadError::from_error)?;
-    let snapshot = history::browse_with_calendar(&path, period, selection, &calendar)
+    let snapshot = history::browse_timeline(&path, period, selection, &calendar, app_usage_span)
         .map_err(ReadError::from_error)?;
     const MAX_UTC: i64 = 253_402_300_799; // 9999-12-31 23:59:59 UTC
     if [snapshot.bounds, snapshot.period]
@@ -220,6 +237,15 @@ fn read(
         bucket_seconds: snapshot.bucket_seconds,
         buckets: serialize_buckets(snapshot.buckets),
         calendar: serialize_buckets(snapshot.calendar),
+        app_usage: snapshot
+            .app_usage
+            .into_iter()
+            .map(|series| AppSeries {
+                app: series.app,
+                other: series.other,
+                buckets: serialize_buckets(series.buckets),
+            })
+            .collect(),
     })
 }
 

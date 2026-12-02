@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     env,
     fs::{DirBuilder, File, OpenOptions, TryLockError},
     io::{self, Write},
@@ -275,6 +275,12 @@ pub struct Bucket {
     pub bytes: Bytes,
 }
 
+pub struct AppSeries {
+    pub app: Option<String>,
+    pub other: bool,
+    pub buckets: Vec<Bucket>,
+}
+
 pub struct Snapshot {
     pub bounds: Option<Range>,
     pub period: Option<Range>,
@@ -282,6 +288,7 @@ pub struct Snapshot {
     pub interfaces: Vec<String>,
     pub interface_totals: Option<Bytes>,
     pub calendar: Vec<Bucket>,
+    pub app_usage: Vec<AppSeries>,
     pub bucket_seconds: i64,
     pub buckets: Vec<Bucket>,
 }
@@ -446,20 +453,102 @@ impl AppGroups {
     }
 }
 
-fn full_app_history(
+struct AppHistory {
+    destinations: Vec<Destination>,
+    buckets: Vec<Bucket>,
+    app_usage: Vec<AppSeries>,
+}
+
+fn usage_series(
+    samples: HashMap<(Option<String>, i64), Sums>,
+    destinations: &[Destination],
+) -> Result<Vec<AppSeries>> {
+    let mut totals = HashMap::<&str, u128>::new();
+    for row in destinations {
+        if let Some(app) = row.app.as_deref() {
+            *totals.entry(app).or_default() += u128::from(row.bytes.received.unwrap_or(0))
+                + u128::from(row.bytes.sent.unwrap_or(0));
+        }
+    }
+    let mut ranked: Vec<_> = totals.into_iter().collect();
+    ranked.sort_unstable_by_key(|&(app, bytes)| (std::cmp::Reverse(bytes), app));
+    let top: BTreeSet<_> = ranked.into_iter().take(6).map(|(app, _)| app).collect();
+    let mut groups = BTreeMap::<_, Vec<Bucket>>::new();
+    let mut other = HashMap::<i64, Sums>::new();
+    for ((app, from), sample) in samples {
+        if app.as_deref().is_some_and(|app| !top.contains(app)) {
+            other.entry(from).or_default().add(sample)?;
+        } else {
+            groups.entry(app).or_default().push(Bucket {
+                from,
+                bytes: sample.bytes()?,
+            });
+        }
+    }
+    let mut series: Vec<_> = groups
+        .into_iter()
+        .map(|(app, mut buckets)| {
+            buckets.sort_unstable_by_key(|bucket| bucket.from);
+            AppSeries {
+                app,
+                other: false,
+                buckets,
+            }
+        })
+        .collect();
+    if !other.is_empty() {
+        let mut buckets = other
+            .into_iter()
+            .map(|(from, sample)| {
+                Ok(Bucket {
+                    from,
+                    bytes: sample.bytes()?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        buckets.sort_unstable_by_key(|bucket| bucket.from);
+        series.push(AppSeries {
+            app: None,
+            other: true,
+            buckets,
+        });
+    }
+    Ok(series)
+}
+
+fn stream_app_history(
     db: &Connection,
     range: Range,
     bucket_seconds: i64,
     selection: Selection<'_>,
     columns: &AppColumns,
-) -> Result<(Vec<Destination>, Vec<Bucket>)> {
+    app_usage: bool,
+    full_history: bool,
+) -> Result<AppHistory> {
     let AppColumns { identity, endpoint } = columns;
-    let mut statement = db.prepare(&format!(
-        "SELECT sampled_at, {identity}, {endpoint}, app, received, sent FROM app_usage"
-    ))?;
-    let mut rows = statement.query([])?;
+    let query =
+        format!("SELECT sampled_at, {identity}, {endpoint}, app, received, sent FROM app_usage");
+    let mut statement = if full_history {
+        db.prepare(&query)?
+    } else {
+        db.prepare(&format!(
+            "{query} WHERE sampled_at >= ?1 AND sampled_at < ?2"
+        ))?
+    };
+    let mut rows = if full_history {
+        statement.query([])?
+    } else {
+        statement.query(params![range.from, range.to])?
+    };
     let mut groups = AppGroups::default();
-    let mut buckets = [None::<Sums>; 120];
+    let mut buckets = [None::<Sums>; 121];
+    let mut by_app = HashMap::<_, Sums>::new();
+    // App Usage aligns to Unix time. Speed retains its existing window-relative buckets.
+    let anchor = if app_usage {
+        range.from / bucket_seconds * bucket_seconds
+    } else {
+        range.from
+    };
     while let Some(row) = rows.next()? {
         let time: i64 = row.get(0)?;
         let app: Option<String> = row.get(1)?;
@@ -472,24 +561,63 @@ fn full_app_history(
             Selection::Interface(_) => false,
         };
         if selected {
-            let index = ((time - range.from) / bucket_seconds) as usize;
-            buckets[index].get_or_insert_default().add(sample)?;
+            let index = (time - anchor) / bucket_seconds;
+            buckets[index as usize]
+                .get_or_insert_default()
+                .add(sample)?;
+            if app_usage && matches!(selection, Selection::All) {
+                by_app
+                    .entry((app.clone(), anchor + index * bucket_seconds))
+                    .or_default()
+                    .add(sample)?;
+            }
         }
         groups.add(app, remote, row.get(3)?, sample)?;
     }
     let destinations = groups.destinations()?;
-    let buckets = buckets
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, totals)| totals.map(|totals| (index, totals)))
-        .map(|(index, totals)| {
-            Ok(Bucket {
-                from: range.from + index as i64 * bucket_seconds,
-                bytes: totals.bytes()?,
+    let make_buckets = || {
+        buckets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, totals)| totals.map(|totals| (index, totals)))
+            .map(|(index, totals)| {
+                Ok(Bucket {
+                    from: anchor + index as i64 * bucket_seconds,
+                    bytes: totals.bytes()?,
+                })
             })
-        })
-        .collect::<Result<_>>()?;
-    Ok((destinations, buckets))
+            .collect::<Result<Vec<_>>>()
+    };
+    let app_usage = if app_usage {
+        match selection {
+            Selection::All => usage_series(by_app, &destinations)?,
+            Selection::App(id) | Selection::Endpoint(id, _) => vec![AppSeries {
+                app: id.map(str::to_owned),
+                other: false,
+                buckets: make_buckets()?,
+            }],
+            Selection::Interface(_) => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    Ok(AppHistory {
+        destinations,
+        buckets: make_buckets()?,
+        app_usage,
+    })
+}
+
+// Quantized widths stay fixed as a rolling range moves by one second.
+fn aligned_bucket_seconds(span: i64) -> i64 {
+    let minimum = 1 + (span - 1) / 120;
+    [
+        1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_400, 28_800, 43_200,
+        86_400, 172_800, 604_800, 1_209_600, 2_419_200,
+    ]
+    .into_iter()
+    .find(|&width| width >= minimum)
+    .unwrap_or_else(|| (1 + (minimum - 1) / 2_419_200) * 2_419_200)
 }
 
 fn interface_totals(
@@ -568,6 +696,16 @@ pub fn browse_with_calendar(
     selection: Selection<'_>,
     intervals: &[Range],
 ) -> Result<Snapshot> {
+    browse_timeline(path, period, selection, intervals, None)
+}
+
+pub fn browse_timeline(
+    path: &Path,
+    period: Option<Range>,
+    selection: Selection<'_>,
+    intervals: &[Range],
+    app_usage_span: Option<i64>,
+) -> Result<Snapshot> {
     if intervals.len() > 31 || intervals.windows(2).any(|pair| pair[0].to != pair[1].from) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -612,11 +750,17 @@ pub fn browse_with_calendar(
             interfaces,
             interface_totals: None,
             calendar: Vec::new(),
+            app_usage: Vec::new(),
             bucket_seconds: 1,
             buckets: Vec::new(),
         });
     };
-    let bucket_seconds = 1 + (range.to - range.from - 1) / 120;
+    let app_usage_span = app_usage_span.filter(|_| !matches!(selection, Selection::Interface(_)));
+    let span = range.to - range.from;
+    let bucket_seconds = match app_usage_span {
+        Some(planned) => aligned_bucket_seconds(planned.max(span)),
+        None => 1 + (span - 1) / 120,
+    };
     let columns = AppColumns::read(&view)?;
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
@@ -629,26 +773,35 @@ pub fn browse_with_calendar(
     } else {
         calendar_buckets(&view, intervals, interface, filter, app, remote, &columns)?
     };
-    let destinations =
-        if bounds.is_some_and(|bounds| range.from <= bounds.from && range.to >= bounds.to) {
-            let (destinations, buckets) =
-                full_app_history(&view, range, bucket_seconds, selection, &columns)?;
-            if !matches!(selection, Selection::Interface(_)) {
-                return Ok(Snapshot {
-                    bounds,
-                    period: Some(range),
-                    destinations,
-                    interfaces,
-                    interface_totals: None,
-                    calendar,
-                    bucket_seconds,
-                    buckets,
-                });
-            }
-            destinations
-        } else {
-            application_totals(&view, range, &columns)?
-        };
+    let full_history =
+        bounds.is_some_and(|bounds| range.from <= bounds.from && range.to >= bounds.to);
+    let destinations = if full_history || app_usage_span.is_some() {
+        let result = stream_app_history(
+            &view,
+            range,
+            bucket_seconds,
+            selection,
+            &columns,
+            app_usage_span.is_some(),
+            full_history,
+        )?;
+        if interface.is_none() {
+            return Ok(Snapshot {
+                bounds,
+                period: Some(range),
+                destinations: result.destinations,
+                interfaces,
+                interface_totals: None,
+                calendar,
+                bucket_seconds,
+                buckets: result.buckets,
+                app_usage: result.app_usage,
+            });
+        }
+        result.destinations
+    } else {
+        application_totals(&view, range, &columns)?
+    };
     let mut statement;
     let (rows, interface_totals) = if let Some(name) = interface {
         statement = view.prepare(
@@ -685,6 +838,7 @@ pub fn browse_with_calendar(
         interfaces,
         interface_totals,
         calendar,
+        app_usage: Vec::new(),
         bucket_seconds,
         buckets,
     })
@@ -758,6 +912,162 @@ pub fn default_path() -> io::Result<PathBuf> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn app_usage_aligns_clipped_slots_and_groups_smaller_apps_once() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-app-usage-{}-{nonce}.sqlite3",
+            std::process::id()
+        ));
+        let result = (|| -> Result<()> {
+            let mut recorder = Recorder::open(&path)?;
+            let remote = "192.0.2.20:443".parse()?;
+            let rows = [
+                (
+                    10,
+                    Some("browser"),
+                    Some("/opt/alpha"),
+                    Transport::Tcp,
+                    Some(600),
+                    Some(900),
+                ),
+                (
+                    11,
+                    Some("browser"),
+                    Some("/opt/alpha"),
+                    Transport::Tcp,
+                    Some(9),
+                    Some(41),
+                ),
+                (
+                    12,
+                    Some("browser"),
+                    Some("/opt/beta"),
+                    Transport::Tcp,
+                    Some(98),
+                    Some(44),
+                ),
+                (
+                    12,
+                    Some("browser"),
+                    None,
+                    Transport::Tcp,
+                    Some(12),
+                    Some(14),
+                ),
+                (
+                    12,
+                    Some("backup"),
+                    None,
+                    Transport::Tcp,
+                    Some(133),
+                    Some(45),
+                ),
+                (12, Some("editor"), None, Transport::Tcp, Some(65), Some(66)),
+                (12, Some("mail"), None, Transport::Tcp, Some(33), Some(44)),
+                (12, Some("small"), None, Transport::Tcp, Some(2), Some(3)),
+                (12, None, None, Transport::Tcp, Some(17), None),
+                (
+                    15,
+                    Some("browser"),
+                    Some("/opt/alpha"),
+                    Transport::Tcp,
+                    Some(0),
+                    None,
+                ),
+                (
+                    15,
+                    Some("browser"),
+                    Some("/opt/alpha"),
+                    Transport::Udp,
+                    Some(47),
+                    Some(21),
+                ),
+                (
+                    17,
+                    Some("browser"),
+                    Some("/opt/alpha"),
+                    Transport::Tcp,
+                    Some(900),
+                    Some(900),
+                ),
+            ];
+            for (time, app, executable, transport, received, sent) in rows {
+                recorder.write(
+                    time,
+                    [AppDelta {
+                        app,
+                        executable,
+                        transport,
+                        remote,
+                        bytes: Bytes { received, sent },
+                    }]
+                    .into_iter(),
+                    std::iter::empty(),
+                )?;
+            }
+            let range = Range::new(11, 17)?;
+            let snapshot = browse_timeline(&path, Some(range), Selection::All, &[], Some(300))?;
+            assert_eq!(snapshot.bucket_seconds, 5);
+            assert_eq!(snapshot.app_usage.len(), 8);
+            let other = snapshot.app_usage.iter().find(|row| row.other).unwrap();
+            assert_eq!(
+                other.buckets[0].bytes,
+                Bytes {
+                    received: Some(2),
+                    sent: Some(3)
+                }
+            );
+            let unattributed = snapshot
+                .app_usage
+                .iter()
+                .find(|row| !row.other && row.app.is_none())
+                .unwrap();
+            assert_eq!(unattributed.buckets[0].bytes.sent, None);
+            let sum = |rows: &[Bucket]| -> (u64, u64) {
+                rows.iter().fold((0, 0), |(received, sent), row| {
+                    (
+                        received + row.bytes.received.unwrap_or(0),
+                        sent + row.bytes.sent.unwrap_or(0),
+                    )
+                })
+            };
+            let stacked = snapshot
+                .app_usage
+                .iter()
+                .fold((0, 0), |(received, sent), row| {
+                    let (r, s) = sum(&row.buckets);
+                    (received + r, sent + s)
+                });
+            assert_eq!(stacked, (416, 278));
+            assert_eq!(stacked, sum(&snapshot.buckets));
+            let endpoint = Selection::Endpoint(Some("exe:/opt/alpha"), "192.0.2.20:443");
+            let scoped = browse_timeline(&path, Some(range), endpoint, &[], Some(300))?;
+            assert_eq!(scoped.app_usage.len(), 1);
+            let slots = &scoped.app_usage[0].buckets;
+            assert_eq!(
+                slots.iter().map(|row| row.from).collect::<Vec<_>>(),
+                [10, 15]
+            );
+            assert_eq!(
+                slots[1].bytes,
+                Bytes {
+                    received: Some(0),
+                    sent: None
+                }
+            );
+            assert_eq!(sum(slots), (9, 41));
+            let mut out = Vec::new();
+            write_history(&path, 11, 17, None, &mut out)?;
+            assert!(
+                String::from_utf8(out)?.contains("browser [/opt/alpha]\t192.0.2.20:443\t9\t41\n")
+            );
+            Ok(())
+        })();
+        std::fs::remove_file(&path)?;
+        result
+    }
 
     #[test]
     fn calendar_buckets_reconcile_with_detail_and_cli_at_a_five_minute_boundary() -> Result<()> {

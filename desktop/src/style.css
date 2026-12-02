@@ -109,7 +109,7 @@ button:disabled:hover { background: transparent; }
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-:root[data-input="pointer"] :is(button, [role="treeitem"], summary):focus { outline: none; }
+:root[data-input="pointer"] :is(button, [role="treeitem"], summary, .center-panel):focus { outline: none; }
 input {
   min-width: 0;
   min-height: 26px;
@@ -1030,3 +1030,29 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 }
 
 .map-read-error { position: absolute; z-index: 5; inset: 43px 8px auto; border: 1px solid var(--line); border-radius: 5px; }
+
+.usage-chart {
+  --usage-other: #788997;
+  --usage-unattributed: #b78a5d;
+}
+.usage-plot { overflow: hidden; }
+.usage-plot .gap { opacity: .55; }
+.usage-edge { stroke: var(--canvas); }
+.usage-cursor { background: color-mix(in srgb, var(--selection-edge) 22%, transparent); }
+.usage-segment-highlight { fill: var(--focus); fill-opacity: .2; stroke: var(--focus); }
+.usage-tooltip { width: min(234px, calc(100% - 16px)); }
+.usage-tooltip .usage-popup-title { display: flex; align-items: center; gap: 6px; }
+.usage-popup-title .icon { flex: none; }
+.usage-popup-title > span { min-width: 0; overflow-wrap: anywhere; }
+.usage-popup-counts { display: grid; gap: 3px; margin-top: 7px; }
+.usage-popup-counts > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
+.usage-popup-counts > div:first-child { padding-bottom: 4px; border-bottom: 1px solid var(--line); font-weight: 650; }
+.usage-popup-counts dt { display: inline-flex; align-items: center; gap: 4px; }
+.usage-popup-counts .icon { width: 12px; height: 12px; }
+.usage-popup-empty { margin-top: 6px; }
+.usage-readout { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .83rem; }
+.usage-bounds { display: flex; flex-wrap: wrap; gap: 2px 7px; font-weight: 650; }
+.usage-bounds > span { color: var(--muted); font-weight: 400; }
+.usage-counts { display: flex; flex-wrap: wrap; gap: 1px 10px; }
+.usage-counts > div { display: flex; flex-wrap: wrap; gap: 0 4px; }
+.usage-counts dt { color: var(--muted); }

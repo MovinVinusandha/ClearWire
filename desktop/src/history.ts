@@ -26,6 +26,7 @@ export type Destination = ByteCounts & {
   location: Location | null;
 };
 export type Bucket = ByteCounts & { from: number };
+export type AppSeries = { app: string | null; other: boolean; buckets: Bucket[] };
 export type History = {
   path: string;
   bounds: Period | null;
@@ -38,8 +39,9 @@ export type History = {
   bucketSeconds: number;
   buckets: Bucket[];
   calendar: Bucket[];
+  appUsage: AppSeries[];
 };
-export type HistoryRequest = { path: string | null; period: Period | null; target: Target; calendar: Period[] };
+export type HistoryRequest = { path: string | null; period: Period | null; target: Target; calendar: Period[]; appUsageSpan: number | null };
 export type ReadError = { kind: "missing"; path: string } | { kind: "read"; message: string };
 
 export const ALL: Target = { kind: "all" };
@@ -208,12 +210,19 @@ export function exactBytes(bytes: string | null) {
 }
 
 export function readableBytes(bytes: string | null) {
+  return formatBytes(bytes, 1024, ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]);
+}
+
+export function usageBytes(bytes: string | null) {
+  return formatBytes(bytes, 1000, ["B", "KB", "MB", "GB"]);
+}
+
+function formatBytes(bytes: string | null, base: number, units: string[]) {
   if (bytes === null) return "Unavailable";
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
   let amount = Number(bytes);
   let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) {
-    amount /= 1024;
+  while (amount >= base && unit < units.length - 1) {
+    amount /= base;
     unit++;
   }
   return unit === 0 ? exactBytes(bytes) : `${decimal.format(amount)}\u00a0${units[unit]}`;
