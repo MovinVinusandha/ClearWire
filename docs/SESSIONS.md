@@ -497,3 +497,11 @@ TypeScript and the locked production Tauri build passed. In the synthetic Linux 
 Interfaces starts collapsed. Sidebar hover follows the selection shape, the calendar callout points to the inspected column, and the range picker offers calendar scales. Speed uses labeled chart-style icons. Summary rankings use 18 px icons and omit row dividers. The main window uses the GTK theme's native client-side shadow.
 
 The locked production build, TypeScript, calendar tests, Rust formatting, root Clippy, and 16 root tests passed. A synthetic production WebKit/X11 run checked the collapsed Interfaces row, matching row shapes, range picker, chart-style switching, ranking size and dividers, and callout alignment at both ends. X11 reported nonzero native GTK frame extents. Wayland appearance remains unverified. The older map, connection grouping, and owner inspection GUI fixtures still use the removed exact-range form. Next, update those fixtures to select intervals through the calendar and verify the native frame on GNOME Wayland.
+
+## 2026-12-03 · Compact GTK window shadows
+
+Hid the native titlebar widget explicitly and applied one softer GTK frame style to the main and Settings windows. The locked production build, TypeScript, Rust formatting, and diff checks passed. Production X11 checks found no space between the webview and the native shadow on either window. Both reported frame extents of 23 px on each side, 22 px at the top, and 24 px at the bottom. Both windows opened at their requested content size on Wayland. Next, compare the shadow against a light desktop background on GNOME Wayland.
+
+## 2026-12-03 · Window edge contrast
+
+Added a shared one-pixel perimeter to distinguish the main and Settings windows from similar backgrounds. It is light in Dark mode and dark in Light mode. The locked production build passed. Production WebKit/X11 verified the outline updates in both windows when switching themes, ignores pointer input, and adds no space to the native frame. The reference screenshot was used for visual direction. Next, compare both themes over overlapping windows on GNOME Wayland.

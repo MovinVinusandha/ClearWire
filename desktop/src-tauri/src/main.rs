@@ -5,6 +5,7 @@ use std::{
     sync::{mpsc, Mutex},
 };
 
+use gtk::prelude::{CssProviderExt, GtkWindowExt, StyleContextExt, WidgetExt};
 use tauri::Manager;
 
 mod geolocation;
@@ -356,6 +357,29 @@ async fn locate_device(
 #[derive(Default)]
 struct SettingsWindow(Mutex<()>);
 
+fn show_framed_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let gtk_window = window.gtk_window()?;
+    let titlebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    // Keep GTK's client-side frame while leaving the entire content area to the webview.
+    titlebar.set_no_show_all(true);
+    gtk_window.set_titlebar(Some(&titlebar));
+    titlebar.hide();
+    gtk_window.set_decorated(true);
+
+    let style = gtk::CssProvider::new();
+    style
+        .load_from_data(
+            b"window.csd:not(.maximized):not(.fullscreen) decoration {
+                box-shadow: 0 1px 11px -8px rgba(0, 0, 0, 0.22);
+            }",
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    gtk_window
+        .style_context()
+        .add_provider(&style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    window.show()
+}
+
 #[tauri::command]
 async fn open_settings(
     app: tauri::AppHandle,
@@ -367,7 +391,7 @@ async fn open_settings(
         window.unminimize().map_err(|error| error.to_string())?;
         return window.set_focus().map_err(|error| error.to_string());
     }
-    tauri::WebviewWindowBuilder::new(
+    let window = tauri::WebviewWindowBuilder::new(
         &app,
         "settings",
         tauri::WebviewUrl::App("index.html?window=settings".into()),
@@ -379,8 +403,16 @@ async fn open_settings(
     .inner_size(450.0, 560.0)
     .min_inner_size(340.0, 380.0)
     .build()
-    .and_then(|window| window.show())
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    let (send, receive) = mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = send.send(show_framed_window(&window));
+    })
+    .map_err(|error| error.to_string())?;
+    receive
+        .recv()
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
 }
 
 fn main() {
@@ -391,7 +423,7 @@ fn main() {
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 map_input::connect(window.clone())?;
-                window.show()?;
+                show_framed_window(&window)?;
             }
             Ok(())
         })

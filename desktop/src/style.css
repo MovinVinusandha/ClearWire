@@ -4,6 +4,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--text);
   --window-radius: 13px;
+  --window-edge: #18232f38;
   --window-close: #ebebeb;
   --section-heading: #e3e8ed;
   --canvas: #f6f8fa;
@@ -29,6 +30,7 @@
 
 :root[data-appearance="dark"] {
   color-scheme: dark;
+  --window-edge: #ffffff2e;
   --window-close: #333336;
   --section-heading: #292d31;
   --canvas: #1f1f1f;
@@ -52,6 +54,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
     color-scheme: dark;
+    --window-edge: #ffffff2e;
     --window-close: #333336;
     --section-heading: #292d31;
     --canvas: #1f1f1f;
@@ -80,6 +83,15 @@ body { margin: 0; }
   height: 100dvh;
   overflow: hidden;
   border-radius: var(--window-radius);
+}
+#root::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  border: 1px solid var(--window-edge);
+  border-radius: var(--window-radius);
+  pointer-events: none;
 }
 h1, h2, h3, p, figure, dl, dd, ol { margin: 0; }
 h1, h2, h3 { line-height: 1.25; scroll-margin-top: 4px; }

@@ -4,6 +4,7 @@
 
 - Start with Interfaces collapsed, match the sidebar hover shape to the selection, and show a callout above the inspected calendar column.
 - Simplify the time-range picker to calendar scales, use icons for Speed chart styles, and reduce Summary ranking icons and dividers.
+- Give the main and Settings windows the same soft GTK shadow and a visible edge in both themes, and remove the empty titlebar strip.
 
 - Simplified chart footers, constrained vertical map zoom and refreshed selection and Summary styling.
 
