@@ -143,7 +143,7 @@ export function AppTree({ destinations, applications, interfaces, selection, gro
               <span className="tree-chevron" data-toggle={node.children ? "" : undefined} aria-hidden="true">
                 {node.children && <Icon name={isOpen(node.key) ? "down" : "right"} />}
               </span>
-              <TrafficIcon target={icon === "app" ? node.target : undefined} fallback={icon} />
+              <TrafficIcon target={icon === "app" || icon === "country" ? node.target : undefined} fallback={icon} />
               <span className="traffic-label" translate={node.target && node.target.kind !== "all" ? "no" : undefined}>
                 <span className="tree-label">{label}</span>
                 {detail && icon === "country" && <span className="country-code" aria-hidden="true">{detail}</span>}
@@ -168,6 +168,13 @@ export function AppTree({ destinations, applications, interfaces, selection, gro
 export function TrafficIcon({ target, fallback }: { target?: Target; fallback: string }) {
   const app = target?.kind === "group" ? target.application
     : target?.kind === "app" || target?.kind === "endpoint" ? target : undefined;
+  if (target?.kind === "group" && target.group.kind === "country" && fallback === "country") {
+    const code = target.group.value;
+    if (code && /^[A-Z]{2}$/.test(code)) {
+      const flag = String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65));
+      return <span className="icon country-flag" aria-hidden="true">{flag}</span>;
+    }
+  }
   const icon = app?.appLabel?.icon;
   return icon ? <img className="icon app-icon" src={icon} width={15} height={15} alt="" /> : <Icon name={fallback} />;
 }

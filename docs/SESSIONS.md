@@ -513,3 +513,9 @@ Added an expanded Process disclosure and collapsible Connection Details. Process
 The production Linux WebKit/X11 fixture selected two launchers named Twin and verified their exact clipboard strings, including a long path containing spaces. Calendar selection updated the selected application's totals and destination list while retaining the executable. Refresh preserved the expanded remote address list. Checked name-only history and the Unattributed selection. [Synthetic screenshots](../target/process-inspector-review) cover Light and Dark at 700 × 600 and 1360 × 900.
 
 Root and desktop formatting and Clippy, 16 locked root tests, nine locked desktop tests, TypeScript, the locked production desktop build and diff checks passed. Next, repeat keyboard navigation and clipboard verification on Wayland.
+
+## 2026-12-03 · Summary controls and country flags
+
+Added space above Process, moved Copy to an icon after the path, and changed connection previews to individual lines with a plain remaining-count control. Selecting an Unattributed endpoint now runs the live lookup automatically. Country rows and their Summary use the corresponding flag when a country code is available.
+
+TypeScript, Rust formatting, the locked production desktop build, and diff checks passed. A synthetic Linux WebKit/X11 run verified exact clipboard text, expanded lists surviving refresh, automatic inspection without a button, and the German flag in the tree and Summary. [Screenshots](../target/summary-refinement-review) cover Light and Dark at 700 × 600 and 1360 × 900. The older owner inspection script still depends on the retired exact-range form and manual button. Next, update that fixture and repeat the live-candidate checks on Wayland. Changes remain unstaged and uncommitted.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show country flags in the Country tree and Summary.
+
 - Show live owner candidates automatically for selected Unattributed endpoints.
 
 - Inspect and copy the recorded executable path from Summary. View recorded systemd evidence, local launcher identity, and connection details for the selected application or endpoint.

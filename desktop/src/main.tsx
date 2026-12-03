@@ -218,7 +218,9 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
       <header className="summary-heading">
         <div className="summary-toolbar">
           <h2 id="summary-title" className="summary-identity">
-            {selectedApp && <TrafficIcon target={selection} fallback="app" />}
+            {selection.kind === "group" && selection.group.kind === "country"
+              ? <TrafficIcon target={selection} fallback="country" />
+              : selectedApp && <TrafficIcon target={selection} fallback="app" />}
             {selection.kind === "app" ? context : "Summary"}
           </h2>
           <div className="window-drag" data-tauri-drag-region />
