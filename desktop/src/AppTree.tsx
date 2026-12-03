@@ -176,6 +176,8 @@ const shapes: Record<string, ReactNode> = {
   play: <path d="m8 5 11 7-11 7Z" fill="currentColor" />,
   pause: <path d="M9 6v12m6-12v12" strokeWidth="2.5" />,
   pulse: <path d="M2 12h5l3-7 4 14 3-7h5" />,
+  "area-chart": <path d="M3 19v-5l5-5 4 3 5-7 4 3v11Z" fill="currentColor" fillOpacity=".25" />,
+  "stacked-chart": <path d="M3 11h4v8H3zm7-6h4v14h-4zm7 3h4v11h-4zM3 15h4m3-4h4m3 3h4" />,
   search: <><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /></>,
   down: <path d="m7 10 5 5 5-5" />,
   left: <path d="m14 7-5 5 5 5" />,

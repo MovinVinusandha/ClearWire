@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Start with Interfaces collapsed, match the sidebar hover shape to the selection, and show a callout above the inspected calendar column.
+- Simplify the time-range picker to calendar scales, use icons for Speed chart styles, and reduce Summary ranking icons and dividers.
+
 - Simplified chart footers, constrained vertical map zoom and refreshed selection and Summary styling.
 
 - Show the map, destination markers and loaded traffic details together when opening Map. The high-resolution atlas loads in the background.

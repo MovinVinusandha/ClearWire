@@ -220,7 +220,6 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
   content-visibility: auto;
   contain-intrinsic-size: auto 26px;
 }
-.tree-row:hover { background: var(--hover); }
 .tree-row:focus-visible, :root[data-input="keyboard"] .tree-row:focus { outline-offset: -2px; }
 .tree-row[aria-selected="true"] {
   background: var(--selected);
@@ -238,7 +237,6 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .tree-chevron .icon { width: 13px; height: 13px; }
 .tree-chevron[data-toggle]:hover { background: var(--hover); color: var(--text); }
 .tree-row.level-1 { font-weight: 650; background-color: var(--surface); }
-.tree-row.level-1[aria-selected="true"] { background: var(--selected); }
 .level-2 { --row-indent: 15px; font-weight: 600; }
 .level-3 { --row-indent: 25px; font-size: .92rem; min-height: 24px; }
 .level-3 > .icon { width: 13px; height: 13px; }
@@ -279,6 +277,7 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .source-totals .icon { width: 12px; height: 12px; }
 .calendar-columns {
   --calendar-track-height: 96px;
+  position: relative;
   display: grid;
   width: min(86%, 268px);
   justify-self: center;
@@ -348,11 +347,27 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .calendar-inspection {
   position: absolute;
   z-index: 3;
-  inset: auto 0 100%;
-  padding-bottom: 4px;
+  --callout-width: 200px;
+  inset: auto -8px calc(100% + 7px);
+  pointer-events: none;
   font-size: .83rem;
 }
+.calendar-inspection::after {
+  content: "";
+  position: absolute;
+  left: calc(8px + (100% - 16px) * var(--column-ratio));
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
 .calendar-inspection > div {
+  width: min(100%, var(--callout-width));
+  margin-left: clamp(0px, calc(8px + (100% - 16px) * var(--column-ratio) - var(--callout-width) / 2),
+    max(0px, calc(100% - var(--callout-width))));
   padding: 7px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -400,24 +415,6 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .range-presets-heading { margin-top: 8px; font-size: .86rem; }
 .range-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .range-presets [aria-pressed="true"] { background: var(--selected); }
-.range-fields {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
-  border: 0;
-  padding: 0;
-  margin: 10px 0 0;
-}
-.range-fields legend { margin-bottom: 4px; font-weight: 650; }
-.range-fields label { min-width: 0; display: grid; gap: 3px; color: var(--muted); font-size: .86rem; }
-.range-fields input { width: 100%; min-height: 30px; font-family: ui-monospace, monospace; font-size: .87rem; }
-.range-fields label[data-invalid] { color: var(--error); }
-.range-help, .range-message { margin-top: 4px; color: var(--muted); font-size: .84rem; }
-.range-message:not(:empty) { color: var(--error); }
-.range-form .apply { margin-top: 9px; background: var(--selected); font-weight: 650; }
-.range-form .apply:hover { background: var(--hover); }
-
 .center-panel { display: flex; flex-direction: column; background: var(--canvas); }
 .refresh-message { padding: 4px 16px; color: var(--muted); background: var(--surface); }
 .center-panel:focus-visible { outline-offset: -2px; }
@@ -454,6 +451,7 @@ code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 
 .chart-mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface); }
 .chart-mode button { min-height: 23px; padding: 2px 7px; white-space: nowrap; font-size: .83rem; }
+.chart-style .icon { width: 18px; height: 18px; }
 .chart-mode button[aria-pressed="true"] { background: var(--canvas); box-shadow: 0 1px 2px var(--shadow); }
 .chart-context { display: flex; min-width: 0; gap: 9px; margin-top: 3px; font-size: .9rem; color: var(--muted); }
 .chart-context strong, .chart-context > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -693,10 +691,9 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .bandwidth-summary .totals { margin-top: 5px; }
 .ranking button[aria-pressed="true"] { background: var(--selected); }
 .ranking ol { list-style: none; margin: 4px 0 0; padding: 0; }
-.ranking li + li { border-top: 1px solid var(--line); }
 .ranking button {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr);
   grid-template-rows: auto auto;
   justify-content: stretch;
   width: 100%;
@@ -704,7 +701,7 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
   padding: 4px 6px;
   text-align: start;
 }
-.ranking button > .icon { grid-row: span 2; color: var(--muted); align-self: start; margin-top: 2px; }
+.ranking button > .icon { grid-row: span 2; color: var(--muted); align-self: center; width: 18px; height: 18px; }
 .rank-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: .92rem; }
 .ranking button:focus-visible .rank-name { white-space: normal; overflow-wrap: anywhere; }
 .rank-counts { display: flex; flex-wrap: wrap; gap: 0 9px; }
@@ -1164,20 +1161,17 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 }
 .owner-address bdi { font-family: ui-monospace, monospace; }
 
-.tree-row[aria-selected="true"],
-.tree-row.level-1[aria-selected="true"] {
+.tree-row { border-radius: 5px; margin-inline: 4px; }
+.tree-row:hover { background: var(--hover); }
+.tree-row[aria-selected="true"] {
   background: #206cc5;
   color: white;
-  border-radius: 5px;
-  margin-inline: 4px;
   box-shadow: none;
 }
 .tree-row[aria-selected="true"] :is(.tree-chevron, .icon, .muted, .tree-usage, .tree-inspection) { color: inherit; }
 .tree-row[aria-selected="true"]::before { display: none; }
 .summary-identity { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .summary-identity > .icon { width: 32px; height: 32px; flex: none; }
-.ranking button { grid-template-columns: 22px minmax(0, 1fr); }
-.ranking button > .icon { width: 22px; height: 22px; align-self: center; }
 .total-card { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding: 3px 6px; }
 .total-card .total-amount { font-size: 1rem; font-variant-numeric: tabular-nums; }
 

@@ -152,7 +152,7 @@ Hover or Tab to a column to read its local interval and exact bytes. Use Left, R
 
 The center provides **Speed**, **App Usage**, and **Map**. Switching views keeps the selected application or destination and the timeline range. Map and App Usage use application records. Interface selections show Speed.
 
-The **Time Zoom** slider and the bottom row’s rolling presets keep a live window anchored at the newest second. **Last 5 Minutes**, **Last Hour**, and **Last Day** keep their chosen duration while you switch applications. The center timeline ends at the current clock second in a live range, while the sidebar shows the full calendar period. Drag across a live graph to zoom to the length of the selected span and keep following the clock. Drag across a historical graph to narrow its fixed range, or choose a historical calendar period or enter exact UTC dates. Pinned dates stay fixed and pick up late commits inside the interval. **Return to Current Period** resumes the most recently chosen live zoom or the current calendar period. **All History** covers the first through the latest stored application or interface delta, including recordings with only interface data.
+The **Time Zoom** slider adjusts the displayed time span. The center timeline ends at the current clock second in a live range, while the sidebar shows the full calendar period. Drag across a live graph to zoom and keep following the clock. Browse past periods from the calendar, then select a column or drag across a historical graph to narrow the interval. Historical intervals stay fixed and pick up late commits. **Return to Current Period** resumes following the clock.
 
 #### Read Speed and App Usage
 
@@ -280,7 +280,7 @@ New and existing recordings default to **Keep all history**. Once the database e
 
 The recorder computes one rolling cutoff for each cleanup batch as the current UTC Unix time minus the chosen number of 24-hour days. It removes rows strictly before that cutoff and keeps rows exactly at it. Large expiries drain between samples in batches of up to 2,048 application and 2,048 interface rows. Cleanup resumes if the recorder stops, and changing back to **Keep all history** stops future expiry. Already expired samples are permanently removed.
 
-Opening history for browsing is read-only. If a fixed interval or endpoint expires, the desktop keeps the current selection and shows empty traffic and unavailable totals where no samples remain. **All History** follows the bounds of the remaining recording. SQLite can reuse freed pages for new samples while the database file stays the same size. The recorder does not run a full `VACUUM`.
+Opening history for browsing is read-only. If a fixed interval or endpoint expires, the desktop keeps the current selection and shows empty traffic and unavailable totals where no samples remain. SQLite can reuse freed pages for new samples while the database file stays the same size. The recorder does not run a full `VACUUM`.
 
 ### Check long-history performance
 

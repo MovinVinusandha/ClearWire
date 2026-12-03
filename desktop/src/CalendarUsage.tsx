@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Icon } from "./AppTree";
 import { columnLabel, localIntervalText, samePeriod, type CalendarScale } from "./calendar";
 import { directions, directionLabel, exactBytes, sumBytes, usageBytes, type Bucket, type Period } from "./history";
@@ -24,6 +24,7 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
   const focusStop = columns.some((column) => column.from === roving) ? roving
     : selected?.from ?? columns.find((column) => column.from <= now && now < column.to)?.from ?? columns[0].from;
   const inspected = columns.find((column) => column.from === (hovered ?? focused));
+  const inspectedAnchor = inspected ? (columns.indexOf(inspected) + .5) / columns.length : undefined;
   const byStart = new Map(data?.map((bucket) => [bucket.from, bucket]));
   const totals = sumBytes(data ?? []);
   const peak = Math.max(1, ...(data ?? []).flatMap((row) => directions.map((direction) => Number(row[direction] ?? 0))));
@@ -31,7 +32,7 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
   const inspectedTime = inspected && localIntervalText(inspected);
 
   return (
-    <div className="calendar-usage" onPointerLeave={() => setHovered(undefined)}
+    <div className="calendar-usage"
       onKeyDown={(event) => {
         if (event.key === "Escape" && inspected) {
           setHovered(undefined);
@@ -49,8 +50,10 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
         ))}
       </dl>
       <div className="calendar-columns" data-scale={scale} role="group"
+        onPointerLeave={() => setHovered(undefined)}
         aria-label="Usage intervals. Use arrow keys to inspect and Enter to select."
-        style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+        style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`,
+          "--column-ratio": inspectedAnchor } as CSSProperties}>
         {columns.map((column, index) => {
           const bucket = byStart.get(column.from);
           const future = column.from > now;
@@ -95,26 +98,26 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
             </button>
           );
         })}
-      </div>
-      {inspected && inspectedTime && (
-        <div className="calendar-inspection" aria-hidden="true">
-          <div>
-            <p className="calendar-interval">
-              {inspectedTime.date && <span>{inspectedTime.date}</span>}
-              {inspectedTime.from} → {inspectedTime.to}
-            </p>
-            {inspectedBucket ? directions.map((key) => (
-              <p className={`calendar-inspected-count ${key}`} key={key}>
-                <span className="series"><Icon name={key} />{directionLabel[key]}</span>
-                <strong>{exactBytes(inspectedBucket[key])}</strong>
+        {inspected && inspectedTime && (
+          <div className="calendar-inspection" aria-hidden="true">
+            <div>
+              <p className="calendar-interval">
+                {inspectedTime.date && <span>{inspectedTime.date}</span>}
+                {inspectedTime.from} → {inspectedTime.to}
               </p>
-            )) : <>
-              <p>{inspection(undefined, inspected.from > now, data !== undefined)}</p>
-              {data !== undefined && inspected.from <= now && <p className="muted">Idle time or a gap in recording.</p>}
-            </>}
+              {inspectedBucket ? directions.map((key) => (
+                <p className={`calendar-inspected-count ${key}`} key={key}>
+                  <span className="series"><Icon name={key} />{directionLabel[key]}</span>
+                  <strong>{exactBytes(inspectedBucket[key])}</strong>
+                </p>
+              )) : <>
+                <p>{inspection(undefined, inspected.from > now, data !== undefined)}</p>
+                {data !== undefined && inspected.from <= now && <p className="muted">Idle time or a gap in recording.</p>}
+              </>}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

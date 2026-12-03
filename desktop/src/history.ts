@@ -235,17 +235,6 @@ export function axisTime(seconds: number, duration: number) {
   return formatter.format(seconds * 1000);
 }
 
-export function dateInput(seconds: number) {
-  return new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " ");
-}
-
-export function parseDateInput(value: string) {
-  const clean = value.trim().replace("T", " ");
-  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(clean)) return null;
-  const seconds = Date.parse(clean.replace(" ", "T") + "Z") / 1000;
-  return Number.isFinite(seconds) && seconds >= 0 && dateInput(seconds) === clean ? seconds : null;
-}
-
 export function exactBytes(bytes: string | null) {
   return bytes === null ? "Unavailable" : `${whole.format(BigInt(bytes))}\u00a0B`;
 }

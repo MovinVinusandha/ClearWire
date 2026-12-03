@@ -491,3 +491,9 @@ The production Linux WebKit fixture checked both charts and measured zero pixels
 Preload an 81 KB relief preview and show the map, overlays, and destination details together. Upgrade to the full-resolution atlas after it decodes. When switching from App Usage, reuse the loaded destination snapshot for the same selection and range while the next read runs.
 
 TypeScript and the locked production Tauri build passed. In the synthetic Linux WebKit/X11 fixture, the preview, both pins, and destination details were present at the two-frame probe 74 ms after clicking Map, with full atlas decoding deliberately held. Releasing the decode upgraded the image and kept both pins. The browser assertions passed before a temporary-directory cleanup race. Cold history reads and installed Wayland latency were not measured. Next, measure the first Map open on Wayland with a large recording.
+
+## 2026-12-03 · Desktop controls and window polish
+
+Interfaces starts collapsed. Sidebar hover follows the selection shape, the calendar callout points to the inspected column, and the range picker offers calendar scales. Speed uses labeled chart-style icons. Summary rankings use 18 px icons and omit row dividers. The main window uses the GTK theme's native client-side shadow.
+
+The locked production build, TypeScript, calendar tests, Rust formatting, root Clippy, and 16 root tests passed. A synthetic production WebKit/X11 run checked the collapsed Interfaces row, matching row shapes, range picker, chart-style switching, ranking size and dividers, and callout alignment at both ends. X11 reported nonzero native GTK frame extents. Wayland appearance remains unverified. The older map, connection grouping, and owner inspection GUI fixtures still use the removed exact-range form. Next, update those fixtures to select intervals through the calendar and verify the native frame on GNOME Wayland.

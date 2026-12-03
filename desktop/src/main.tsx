@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WindowClose } from "./WindowClose";
 import { OwnerInspection } from "./OwnerInspection";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
 import { RecordingControls } from "./RecordingControls";
@@ -14,18 +14,12 @@ import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeri
   type CalendarScale } from "./calendar";
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
-  ALL, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
-  parseDateInput, periodLabel, readableBytes, sumBytes, targetDetail, targetKey, targetName, volume,
+  ALL, applicationTarget, byApplication, decimal, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
+  periodLabel, readableBytes, sumBytes, targetDetail, targetKey, targetName, volume,
   type ByteCounts, type History, type Target, type Period,
 } from "./history";
-import { defaultWindowSeconds, displayedPeriod, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
+import { displayedPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
 import "./style.css";
-
-const recentRanges = [
-  { seconds: defaultWindowSeconds, label: "Last 5 Minutes" },
-  { seconds: 3600, label: "Last Hour" },
-  { seconds: 86400, label: "Last Day" },
-];
 
 function historyExtent(period: Period, bounds: Period | null): Period {
   return { from: Math.min(period.from, bounds?.from ?? period.from), to: Math.max(period.to, bounds?.to ?? period.to) };
@@ -98,15 +92,10 @@ function RangeButton({ label, icon, unavailable, onClick }: {
   );
 }
 
-function RangeControls({ period, scale, parent, current, centerRange, onChange, onChoose, onReturn, pending }: {
-  period: Period | null; scale: CalendarScale; parent: Period; current: number;
-  centerRange: TrafficRange | null; onChange: (range: TrafficRange) => void;
-  onChoose: (scale: CalendarScale, time?: number) => void; onReturn: () => void; pending: boolean;
+function RangeControls({ scale, parent, current, centerRange, onChoose, onReturn }: {
+  scale: CalendarScale; parent: Period; current: number; centerRange: TrafficRange | null;
+  onChoose: (scale: CalendarScale, time?: number) => void; onReturn: () => void;
 }) {
-  const [error, setError] = useState("");
-  const [invalidField, setInvalidField] = useState("");
-  const fromInput = useRef<HTMLInputElement>(null);
-  const toInput = useRef<HTMLInputElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const isCurrent = parent.from === current;
@@ -115,42 +104,9 @@ function RangeControls({ period, scale, parent, current, centerRange, onChange, 
   const finer = calendarScales[scaleIndex - 1];
   const coarser = calendarScales[scaleIndex + 1];
 
-  function resetFields() {
-    const dates = period ?? recentPeriod(defaultWindowSeconds);
-    if (fromInput.current) fromInput.current.value = dateInput(dates.from);
-    if (toInput.current) toInput.current.value = dateInput(dates.to);
-    setError("");
-    setInvalidField("");
-  }
-
-  function choose(next: TrafficRange) {
-    popover.current?.hidePopover();
-    trigger.current?.focus();
-    onChange(next);
-  }
-
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const from = parseDateInput(String(data.get("from")));
-    const to = parseDateInput(String(data.get("to")));
-    const invalid = from === null ? "from" : to === null || from >= to ? "to" : null;
-    if (invalid) {
-      setInvalidField(invalid);
-      setError(from === null || to === null ? "Enter a UTC date as YYYY-MM-DD HH:MM:SS." : "End must be after start.");
-      (form.elements.namedItem(invalid) as HTMLInputElement).focus();
-    } else if (from !== null && to !== null) {
-      choose({ period: { from, to } });
-    }
-  }
-
   function chooseScale(next: CalendarScale) {
     onChoose(next, isCurrent ? undefined : parent.from);
   }
-
-  const dates = period ?? recentPeriod(defaultWindowSeconds);
 
   return (
     <div className="range-controls" role="group" aria-label="Calendar period">
@@ -171,8 +127,7 @@ function RangeControls({ period, scale, parent, current, centerRange, onChange, 
       <RangeButton label="Return to Current Period" icon="reset" unavailable={isCurrent && centerRange === null}
         onClick={onReturn} />
       <div className="range-popover" id="time-range" popover="auto" ref={popover}
-        role="dialog" aria-labelledby="range-title"
-        onToggle={(event) => { if (event.newState === "open") resetFields(); }}>
+        role="dialog" aria-labelledby="range-title">
         <header className="popover-heading">
           <h2 id="range-title">Time Range</h2>
           <button type="button" className="icon-button" popoverTarget="time-range"
@@ -190,36 +145,6 @@ function RangeControls({ period, scale, parent, current, centerRange, onChange, 
             }}>{scaleName(option)}</button>
           ))}
         </div>
-        <h3 className="range-presets-heading" id="graph-range-heading">Graph &amp; Map Range</h3>
-        <div className="range-presets" role="group" aria-labelledby="graph-range-heading">
-          {recentRanges.map(({ seconds, label }) => (
-            <button key={seconds} type="button" aria-pressed={centerRange !== null &&
-              "seconds" in centerRange && centerRange.seconds === seconds}
-              onClick={() => choose({ seconds })}>{label}</button>
-          ))}
-          <button type="button" aria-pressed={centerRange !== null && "period" in centerRange && centerRange.period === null}
-            onClick={() => choose({ period: null })}>All History</button>
-        </div>
-        <form className="range-form" onSubmit={apply} noValidate>
-          <fieldset className="range-fields">
-            <legend>Custom Range (UTC)</legend>
-            <label data-invalid={invalidField === "from" || undefined}>
-              Start
-              <input ref={fromInput} id="period-from" name="from" type="text" autoComplete="off" spellCheck={false}
-                aria-invalid={invalidField === "from"} aria-describedby="range-help range-message"
-                defaultValue={dateInput(dates.from)} />
-            </label>
-            <label data-invalid={invalidField === "to" || undefined}>
-              End (Exclusive)
-              <input ref={toInput} id="period-to" name="to" type="text" autoComplete="off" spellCheck={false}
-                aria-invalid={invalidField === "to"} aria-describedby="range-help range-message"
-                defaultValue={dateInput(dates.to)} />
-            </label>
-          </fieldset>
-          <p className="range-help" id="range-help">YYYY-MM-DD HH:MM:SS</p>
-          <div className="range-message" id="range-message" aria-live="polite">{error}</div>
-          <button type="submit" disabled={pending} className="apply">{pending ? "Loading…" : "Apply Range"}</button>
-        </form>
       </div>
     </div>
   );
@@ -361,7 +286,7 @@ function App() {
   const request = useMemo<TrafficRequest>(() => ({
     range, target: filter, calendar: startedColumns, appUsageSpan,
   }), [range, filter, startedColumns, appUsageSpan]);
-  const [expanded, setExpanded] = useState(() => new Set(["all", "interfaces"]));
+  const [expanded, setExpanded] = useState(() => new Set(["all"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [origin, setOrigin] = useState(readOrigin);
   const [windowError, setWindowError] = useState("");
@@ -578,8 +503,8 @@ function App() {
                 data={calendarData} detail={detailPeriod} onDetail={chooseColumn} />
               {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds}
                 liveSpan={liveSpan} onChange={changeRange} />}
-              <RangeControls period={rangePeriod} scale={calendar.scale} parent={parent} current={currentStart}
-                centerRange={centerRange} pending={pending} onChange={changeRange} onChoose={chooseCalendar} onReturn={returnToCurrent} />
+              <RangeControls scale={calendar.scale} parent={parent} current={currentStart}
+                centerRange={centerRange} onChoose={chooseCalendar} onReturn={returnToCurrent} />
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {
@@ -618,12 +543,14 @@ function App() {
             <header className="chart-heading">
               <div className="chart-heading-row">
                 <h1 id="chart-title">{showUsage ? "App Usage" : "Speed"}</h1>
-                {!showUsage && <div className="chart-mode" role="group" aria-label="Chart style">
-                  <button type="button" aria-pressed={chartMode === "area"} onClick={() => setChartMode("area")}>
-                    Area
+                {!showUsage && <div className="chart-mode chart-style" role="group" aria-label="Chart style">
+                  <button type="button" aria-label="Area" title="Area"
+                    aria-pressed={chartMode === "area"} onClick={() => setChartMode("area")}>
+                    <Icon name="area-chart" />
                   </button>
-                  <button type="button" aria-pressed={chartMode === "stacked"} onClick={() => setChartMode("stacked")}>
-                    Stacked Bar
+                  <button type="button" aria-label="Stacked Bar" title="Stacked Bar"
+                    aria-pressed={chartMode === "stacked"} onClick={() => setChartMode("stacked")}>
+                    <Icon name="stacked-chart" />
                   </button>
                 </div>}
               </div>

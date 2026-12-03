@@ -5,14 +5,7 @@ export type TrafficRange = { seconds: number } | { period: Period | null; live?:
 export type TrafficRequest = { range: TrafficRange; target: Target; calendar: Period[]; appUsageSpan: number | null };
 type Outcome = { data: History } | { error: ReadError };
 
-export const defaultWindowSeconds = 5 * 60;
 const pollMilliseconds = 1000;
-
-export function recentPeriod(seconds: number): Period {
-  const end = Math.floor(Date.now() / 1000) + 1;
-  const from = Math.max(0, end - seconds);
-  return { from, to: from + seconds };
-}
 
 export function displayedPeriod(range: TrafficRange, now = Math.floor(Date.now() / 1000) + 1): Period | null {
   if ("seconds" in range) return { from: Math.max(0, now - range.seconds), to: now };
