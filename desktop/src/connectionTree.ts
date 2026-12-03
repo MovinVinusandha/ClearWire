@@ -1,5 +1,5 @@
 import {
-  ALL, appName, applicationTarget, byApplication, countryGroup, domainName, executableName, groupName,
+  ALL, appName, applicationTarget, byApplication, countryGroup, domainName, groupName,
   rawEndpoint, targetKey, type AppLabels, type BareTarget, type ByteCounts, type Destination, type EndpointIdentity,
   type RemoteGroup, type Target, type TreeStep,
 } from "./history";
@@ -30,7 +30,7 @@ export function rowPath(row: EndpointIdentity, app: ReturnType<typeof applicatio
   const endpointIdentity = { remote: row.remote, server: row.server, hostNames: row.hostNames, location: row.location };
   const grouped: BareTarget = { kind: "group", group };
   const appStep: TreeStep = {
-    target: app, label: appName(app), icon: "app", detail: executableName(app), endpoint: endpointIdentity,
+    target: app, label: appName(app), icon: "app", endpoint: endpointIdentity,
     search: app.processNames,
   };
   const groupStep: TreeStep = {

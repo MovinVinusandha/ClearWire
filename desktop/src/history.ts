@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type Period = { from: number; to: number };
-type AppLabel = { name: string | null; icon: string | null; desktop_id: string | null };
+type AppLabel = { name: string | null; icon: string | null; desktop_id: string | null;
+  flatpak_id: string | null; snap_instance: string | null };
 export type AppLabels = Record<string, AppLabel>;
 type HostNames = { names: string[]; source: string };
 type Application = { app: string | null; appLabel?: AppLabel; processNames?: string[] };
@@ -32,6 +33,7 @@ export type Destination = ByteCounts & {
   remote: string;
   server: string;
   processNames: string[];
+  services: string[];
   hostNames: HostNames | null;
   location: Location | null;
 };
@@ -102,6 +104,7 @@ export function executableName(target: Application) {
 
 export function appName(target: Application) {
   if (target.app === null) return "Unattributed";
+  if (target.app.startsWith("svc:")) return serviceLabel(target.app.slice(4));
   const name = target.appLabel?.name ?? target.processNames?.[0] ??
     (executableName(target)?.split("/").pop() || target.app.slice(5));
   return name === "Unattributed" ? "“Unattributed”" : name;
@@ -256,4 +259,10 @@ function formatBytes(bytes: string | null, base: number, units: string[]) {
     unit++;
   }
   return unit === 0 ? exactBytes(bytes) : `${decimal.format(amount)}\u00a0${units[unit]}`;
+}
+
+export function serviceLabel(service: string) {
+  if (service.startsWith("system:")) return `${service.slice(7)} (system)`;
+  const user = /^user:(\d+):(.+)$/.exec(service);
+  return user ? `${user[2]} (user service, UID ${user[1]})` : service;
 }

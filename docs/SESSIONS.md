@@ -505,3 +505,11 @@ Hid the native titlebar widget explicitly and applied one softer GTK frame style
 ## 2026-12-03 · Window edge contrast
 
 Added a shared one-pixel perimeter to distinguish the main and Settings windows from similar backgrounds. It is light in Dark mode and dark in Light mode. The locked production build passed. Production WebKit/X11 verified the outline updates in both windows when switching themes, ignores pointer input, and adds no space to the native frame. The reference screenshot was used for visual direction. Next, compare both themes over overlapping windows on GNOME Wayland.
+
+## 2026-12-03 · Application inspector in Summary
+
+Added an expanded Process disclosure and collapsible Connection Details. Process displays the stable recorded executable path with native clipboard copying, distinguishes local launcher and package metadata, and reads recorded systemd unit keys when the history database provides them. The compact connection lists use the selected interval and branch, with scoped IPv6 addresses and separate TCP and UDP ports. Existing database schemas remain readable. This checkout's recorder has no process UID column, and the earlier uncommitted collector changes were absent. The layout follows the written brief because the screenshot was unavailable.
+
+The production Linux WebKit/X11 fixture selected two launchers named Twin and verified their exact clipboard strings, including a long path containing spaces. Calendar selection updated the selected application's totals and destination list while retaining the executable. Refresh preserved the expanded remote address list. Checked name-only history and the Unattributed selection. [Synthetic screenshots](../target/process-inspector-review) cover Light and Dark at 700 × 600 and 1360 × 900.
+
+Root and desktop formatting and Clippy, 16 locked root tests, nine locked desktop tests, TypeScript, the locked production desktop build and diff checks passed. Next, repeat keyboard navigation and clipboard verification on Wayland.

@@ -112,6 +112,7 @@ struct Destination {
     app: Option<String>,
     remote: String,
     process_names: BTreeSet<String>,
+    services: BTreeSet<String>,
     host_names: Option<&'static labels::HostNames>,
     server: String,
     location: Option<geolocation::Location>,
@@ -291,6 +292,7 @@ fn read(
                 location: Some(geolocation::locate(&row.remote, &database)),
                 remote: row.remote,
                 process_names: row.process_names,
+                services: row.services,
                 bytes: row.bytes.into(),
             })
             .collect(),
@@ -415,6 +417,16 @@ async fn open_settings(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn copy_executable_path(path: String) -> Result<(), String> {
+    if path.contains('\0') {
+        return Err("Invalid executable path.".into());
+    }
+    let display = gtk::gdk::Display::default().ok_or("Clipboard unavailable.")?;
+    gtk::Clipboard::for_display(&display, &gtk::gdk::SELECTION_CLIPBOARD).set_text(&path);
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -429,6 +441,7 @@ fn main() {
         })
         .manage(Mutex::new(recording::Recording::default()))
         .invoke_handler(tauri::generate_handler![
+            copy_executable_path,
             read_history,
             owner::inspect_owner,
             open_settings,

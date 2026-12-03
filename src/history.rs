@@ -269,6 +269,7 @@ pub struct Destination {
     /// The opaque application selection key. NULL denotes unattributed traffic.
     pub app: Option<String>,
     pub process_names: BTreeSet<String>,
+    pub services: BTreeSet<String>,
     pub remote: String,
     pub bytes: Bytes,
 }
@@ -346,12 +347,22 @@ fn has_column(db: &Connection, name: &str) -> rusqlite::Result<bool> {
 struct AppColumns {
     identity: &'static str,
     endpoint: &'static str,
+    service: &'static str,
 }
 
 impl AppColumns {
     fn read(db: &Connection) -> rusqlite::Result<Self> {
         // The namespaces keep a path, a recorded name and NULL disjoint.
-        let identity = if has_column(db, "executable")? {
+        let service = if has_column(db, "service")? {
+            "service"
+        } else {
+            "NULL"
+        };
+        let identity = if service == "service" && has_column(db, "executable")? {
+            "COALESCE('exe:' || executable, 'name:' || app, 'svc:' || service)"
+        } else if service == "service" {
+            "COALESCE('name:' || app, 'svc:' || service)"
+        } else if has_column(db, "executable")? {
             "COALESCE('exe:' || executable, 'name:' || app)"
         } else {
             "'name:' || app"
@@ -362,11 +373,17 @@ impl AppColumns {
         } else {
             "remote"
         };
-        Ok(Self { identity, endpoint })
+        Ok(Self {
+            identity,
+            endpoint,
+            service,
+        })
     }
 
     fn selection_filter(&self, grouped: bool) -> String {
-        let Self { identity, endpoint } = self;
+        let Self {
+            identity, endpoint, ..
+        } = self;
         let mut filter = format!(
             "(:filter = 0 OR ({identity}) IS :app) AND (:filter < 2 OR ({endpoint}) = :remote)"
         );
@@ -382,11 +399,15 @@ fn application_totals(
     range: Range,
     columns: &AppColumns,
 ) -> Result<Vec<Destination>> {
-    let AppColumns { identity, endpoint } = columns;
+    let AppColumns {
+        identity,
+        endpoint,
+        service,
+    } = columns;
     let mut statement = db.prepare(&format!(
-        "SELECT {identity} AS identity, {endpoint} AS destination, app, SUM(received), SUM(sent)
+        "SELECT {identity} AS identity, {endpoint} AS destination, app, SUM(received), SUM(sent), {service} AS recorded_service
          FROM app_usage WHERE sampled_at >= ?1 AND sampled_at < ?2
-         GROUP BY identity, destination, app"
+         GROUP BY identity, destination, app, recorded_service"
     ))?;
     let mut rows = statement.query(params![range.from, range.to])?;
     let mut groups = AppGroups::default();
@@ -395,6 +416,7 @@ fn application_totals(
             row.get(0)?,
             row.get(1)?,
             row.get(2)?,
+            row.get(5)?,
             Sums([row.get(3)?, row.get(4)?]),
         )?;
     }
@@ -431,7 +453,14 @@ impl Sums {
 }
 
 #[derive(Default)]
-struct AppGroups(HashMap<(Option<String>, String), (Sums, BTreeSet<String>)>);
+struct AppTotal {
+    totals: Sums,
+    names: BTreeSet<String>,
+    services: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct AppGroups(HashMap<(Option<String>, String), AppTotal>);
 
 impl AppGroups {
     fn add(
@@ -439,11 +468,13 @@ impl AppGroups {
         app: Option<String>,
         remote: String,
         name: Option<String>,
+        service: Option<String>,
         sample: Sums,
     ) -> Result<()> {
-        let (totals, names) = self.0.entry((app, remote)).or_default();
-        names.extend(name);
-        totals.add(sample)
+        let row = self.0.entry((app, remote)).or_default();
+        row.names.extend(name);
+        row.services.extend(service);
+        row.totals.add(sample)
     }
 
     fn destinations(self) -> Result<Vec<Destination>> {
@@ -451,14 +482,24 @@ impl AppGroups {
         groups.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
         groups
             .into_iter()
-            .map(|((app, remote), (totals, process_names))| {
-                Ok(Destination {
-                    app,
-                    process_names,
-                    remote,
-                    bytes: totals.bytes()?,
-                })
-            })
+            .map(
+                |(
+                    (app, remote),
+                    AppTotal {
+                        totals,
+                        names: process_names,
+                        services,
+                    },
+                )| {
+                    Ok(Destination {
+                        app,
+                        process_names,
+                        services,
+                        remote,
+                        bytes: totals.bytes()?,
+                    })
+                },
+            )
             .collect()
     }
 }
@@ -535,9 +576,14 @@ fn stream_app_history(
     app_usage: bool,
     full_history: bool,
 ) -> Result<AppHistory> {
-    let AppColumns { identity, endpoint } = columns;
-    let query =
-        format!("SELECT sampled_at, {identity}, {endpoint}, app, received, sent FROM app_usage");
+    let AppColumns {
+        identity,
+        endpoint,
+        service,
+    } = columns;
+    let query = format!(
+        "SELECT sampled_at, {identity}, {endpoint}, app, received, sent, {service} FROM app_usage"
+    );
     let mut statement = if full_history {
         db.prepare(&query)?
     } else {
@@ -595,7 +641,7 @@ fn stream_app_history(
                     .add(sample)?;
             }
         }
-        groups.add(app, remote, row.get(3)?, sample)?;
+        groups.add(app, remote, row.get(3)?, row.get(6)?, sample)?;
     }
     let destinations = groups.destinations()?;
     let make_buckets = || {
@@ -939,6 +985,7 @@ pub fn write_history(
         let name = match row.app.as_deref() {
             None => "Unattributed".to_owned(),
             Some(id) if id.starts_with("exe:") => format!("{names} [{}]", id[4..].escape_debug()),
+            Some(id) if id.starts_with("svc:") => id[4..].escape_debug().to_string(),
             Some("name:Unattributed") => "\"Unattributed\"".to_owned(),
             Some(_) => names,
         };

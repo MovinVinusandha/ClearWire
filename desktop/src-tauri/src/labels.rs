@@ -21,6 +21,8 @@ pub struct AppLabel {
     name: Option<String>,
     icon: Option<String>,
     desktop_id: Option<String>,
+    flatpak_id: Option<String>,
+    snap_instance: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -422,6 +424,11 @@ impl Labels {
                     .get_or_insert_with(Launchers::installed)
                     .matching(Path::new(executable));
                 let mut label = AppLabel::default();
+                match installed_package(Path::new(executable)) {
+                    Some(Package::Flatpak(id)) => label.flatpak_id = Some(id),
+                    Some(Package::Snap(instance)) => label.snap_instance = Some(instance),
+                    None => {}
+                }
                 if let [entry] = entries {
                     label.name = Some(entry.name().to_string());
                     label.desktop_id = entry.id().map(|value| value.to_string());

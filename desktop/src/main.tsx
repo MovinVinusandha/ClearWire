@@ -1,3 +1,4 @@
+import { ConnectionDetails, ProcessInspector } from "./ProcessInspector";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowClose } from "./WindowClose";
 import { OwnerInspection } from "./OwnerInspection";
@@ -200,6 +201,14 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
   }));
   const selectedApp = selection.kind === "group" ? selection.application
     : selection.kind === "app" || selection.kind === "endpoint" ? selection : undefined;
+  const inspected = selectedApp?.app != null
+    ? applicationTarget(selectedApp.app, catalog, history?.applications ?? {})
+    : selection.kind === "group" && !selectedApp && applications.length === 1
+      && applications[0].target.app !== null ? applications[0].target : undefined;
+  if (inspected && selectedApp) {
+    inspected.appLabel ??= selectedApp.appLabel;
+    if (!inspected.processNames?.length) inspected.processNames = selectedApp.processNames;
+  }
   const currentApp = selectedApp ? targetKey({ kind: "app", app: selectedApp.app }) : targetKey(selection);
   const context = targetName(selection);
   const detail = targetDetail(selection);
@@ -231,6 +240,10 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
             ))}
           </dl>
         </section>
+        {inspected && <>
+          <ProcessInspector key={inspected.app} app={inspected} rows={catalog} />
+          <ConnectionDetails rows={catalog} />
+        </>}
         {selectedApp?.app === null && (
           <OwnerInspection key={targetKey(selection)} endpoint={selection.kind === "endpoint" ? selection.remote : undefined} />
         )}

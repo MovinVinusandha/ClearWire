@@ -173,6 +173,7 @@ export function TrafficIcon({ target, fallback }: { target?: Target; fallback: s
 }
 
 const shapes: Record<string, ReactNode> = {
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M15 6V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h1" /></>,
   play: <path d="m8 5 11 7-11 7Z" fill="currentColor" />,
   pause: <path d="M9 6v12m6-12v12" strokeWidth="2.5" />,
   pulse: <path d="M2 12h5l3-7 4 14 3-7h5" />,

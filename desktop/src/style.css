@@ -1188,3 +1188,33 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .total-card .total-amount { font-size: 1rem; font-variant-numeric: tabular-nums; }
 
 .chart-scale .legend { padding: 0; }
+
+.inspector-section { margin: 0 0 8px; min-width: 0; }
+.inspector-fields {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, 29%) minmax(0, 1fr);
+  gap: 8px 10px;
+  margin: 0;
+  padding: 9px 8px;
+  font-size: .8rem;
+  line-height: 1.4;
+}
+.inspector-fields dt { color: var(--muted); }
+.inspector-fields dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.inspector-fields code { font-size: inherit; font-weight: 600; white-space: pre-wrap; }
+.process-inspector { margin-top: 12px; }
+.copy-path, .connection-more {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.copy-path { display: inline-grid; place-items: center; margin-inline-start: 4px; vertical-align: middle; }
+.copy-path .icon { width: 14px; height: 14px; }
+.copy-path:hover, .connection-more:hover { background: var(--selected); }
+.connection-more { margin-top: 3px; text-align: start; }
+.connection-values { list-style: none; padding: 0; margin: 0; }
+.inspector-fields [role="status"]:not(:empty) { display: block; margin-top: 3px; }
