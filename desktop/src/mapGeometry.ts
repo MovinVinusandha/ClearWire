@@ -54,6 +54,12 @@ export function fitMap(points: Coordinate[], size: Size): Camera {
   return { longitude: wrap(from + span / 2), latitude, scale, stretch };
 }
 
+export function constrainMap(camera: Camera, size: Size): Camera {
+  const scale = Math.max(camera.scale, size.height / 180);
+  const limit = Math.max(0, 90 - size.height / (2 * scale));
+  return { ...camera, scale, latitude: clamp(camera.latitude, -limit, limit) };
+}
+
 export function moveMap(camera: Camera, delta: Screen): Camera {
   return {
     ...camera,
@@ -63,7 +69,7 @@ export function moveMap(camera: Camera, delta: Screen): Camera {
 }
 
 export function zoomMap(camera: Camera, size: Size, pivot: Screen, factor: number): Camera {
-  const scale = clamp(camera.scale * factor, .5, 128);
+  const scale = clamp(camera.scale * factor, Math.max(.5, size.height / 180), 128);
   const ratio = 1 - scale / camera.scale;
   return moveMap({ ...camera, scale }, { x: (pivot.x - size.width / 2) * ratio, y: (pivot.y - size.height / 2) * ratio });
 }

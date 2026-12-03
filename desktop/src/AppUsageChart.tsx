@@ -117,9 +117,11 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
     const apps = new Map<string | null, AppTarget>(
       [...groups].map(([id, rows]) => [id, applicationTarget(id, rows, catalog?.applications ?? {})]),
     );
-    if ("app" in selection) apps.set(selection.app, { ...selection, kind: "app" });
-    const visible = series.length || !("app" in selection) ? series
-      : [{ app: selection.app, other: false, buckets: [] }];
+    const selectedApp = selection.kind === "group" ? selection.application
+      : "app" in selection ? selection : undefined;
+    if (selectedApp) apps.set(selectedApp.app, { ...selectedApp, kind: "app" });
+    const visible = series.length || !selectedApp ? series
+      : [{ app: selectedApp.app, other: false, buckets: [] }];
     const occupied = new Set(visible.flatMap(({ app }) => {
       const index = app === null ? undefined : colors.get(app);
       return index === undefined ? [] : [index];
@@ -251,7 +253,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
   }
 
   return (
-    <figure className="chart usage-chart" aria-labelledby="chart-title">
+    <figure aria-busy={pending} className="chart usage-chart" aria-labelledby="chart-title">
       <div className="chart-scale">
         <span className="axis-unit">{units[unit]}{seconds > 0 && ` per ${durationLabel(seconds)}`}</span>
         <span>{playback.paused ? "Paused" : live ? "Following now" : "Fixed range"}</span>
@@ -260,7 +262,25 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
         <div className="y-axis" aria-hidden="true">
           {levels.map((level) => <span key={level}>{decimal.format(level * ceiling / 1000 ** unit)}</span>)}
         </div>
-        <div className="plot usage-plot" aria-hidden="true" ref={plot}
+        <div className="plot usage-plot" tabIndex={0} role="group" aria-label="App usage plot. Use Left and Right for buckets and Up and Down for applications." ref={plot}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              if (!current?.layers.length) return;
+              const step = event.key === "ArrowUp" ? 1 : -1;
+              const index = popupLayer ? current.layers.indexOf(popupLayer) + step
+                : step > 0 ? 0 : current.layers.length - 1;
+              const layer = current.layers[index];
+              if (layer) showSegment(current, layer);
+              return;
+            }
+            const index = event.key === "ArrowLeft" ? (currentIndex < 0 ? slots.length - 1 : currentIndex - 1)
+              : event.key === "ArrowRight" ? currentIndex + 1
+              : event.key === "Home" ? 0 : event.key === "End" ? slots.length - 1 : null;
+            if (index === null) return;
+            event.preventDefault();
+            inspect(index);
+          }}
           data-from={period.from} data-to={period.to}
           onPointerLeave={() => setHovered(undefined)}
           onPointerDown={(event) => {
@@ -347,49 +367,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
           ))}
         </div>
       </div>
-      <div className="inspection usage-inspection">
-        <div className="usage-readout" tabIndex={0}
-          role="group" aria-label="Bucket details. Use Left and Right for buckets and Up and Down for app segments."
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              if (!current?.layers.length) return;
-              const step = event.key === "ArrowUp" ? 1 : -1;
-              const index = popupLayer ? current.layers.indexOf(popupLayer) + step
-                : step > 0 ? 0 : current.layers.length - 1;
-              const layer = current.layers[index];
-              if (layer) showSegment(current, layer);
-              return;
-            }
-            const index = event.key === "ArrowLeft" ? (currentIndex < 0 ? slots.length - 1 : currentIndex - 1)
-              : event.key === "ArrowRight" ? currentIndex + 1
-              : event.key === "Home" ? 0 : event.key === "End" ? slots.length - 1 : null;
-            if (index === null) return;
-            event.preventDefault();
-            inspect(index);
-          }}>
-          <p className="usage-bounds" title={current ? `[${current.from}, ${current.to})` : undefined}>
-            {current ? periodLabel(current) : pending ? "Loading usage…" : "Bucket is outside this interval"}
-            {current && partial(current) && <span>Partial bucket</span>}
-          </p>
-          {current && (current.layers.length > 0 ? (
-            <dl className="usage-counts">
-              <div><dt>Received</dt><dd>{exactBytes(current.total.received)}</dd></div>
-              <div><dt>Sent</dt><dd>{exactBytes(current.total.sent)}</dd></div>
-              <div><dt>Total</dt><dd>{exactBytes(totalBytes(current.total))}</dd></div>
-            </dl>
-          ) : <p className="muted">No recorded samples in this bucket</p>)}
-        </div>
-        <div className="bucket-stepper" role="group" aria-label="Inspect App Usage buckets">
-          <button type="button" className="icon-button" aria-label="Previous Bucket" title="Previous Bucket"
-            aria-disabled={!slots.length || currentIndex === 0}
-            onClick={() => inspect(currentIndex < 0 ? slots.length - 1 : currentIndex - 1)}><Icon name="left" /></button>
-          <button type="button" className="icon-button" aria-label="Next Bucket" title="Next Bucket"
-            aria-disabled={!slots.length || currentIndex === slots.length - 1}
-            onClick={() => inspect(currentIndex + 1)}><Icon name="right" /></button>
-        </div>
-        <span className="sr-only" role="status">{announcement}</span>
-      </div>
+      <span className="sr-only" role="status">{announcement}</span>
     </figure>
   );
 }

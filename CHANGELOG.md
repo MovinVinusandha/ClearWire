@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Simplified chart footers, constrained vertical map zoom and refreshed selection and Summary styling.
+
+- Show the map, destination markers and loaded traffic details together when opening Map. The high-resolution atlas loads in the background.
+
 - Inspect live socket and process candidates for an Unattributed endpoint from Summary. The result distinguishes separate connections, shared sockets, and unavailable owners, and includes a systemd service when local evidence identifies one. Recorded attribution and totals stay intact.
 
 - Browse **All connections** by Application, Domain, Server IP, or Country from the sidebar. Each branch filters the timeline views and calendar to the same recorded traffic. The sidebar remembers the grouping, shows exact directions on inspection, and keeps Interfaces in a separate section. Map also shows unplotted totals for the selected scope.

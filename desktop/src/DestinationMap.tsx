@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon, TrafficIcon } from "./AppTree";
 import {
   appName, countryName, directionLabel, directions, exactBytes, rawEndpoint, sumBytes, volume, whole,
@@ -7,11 +7,14 @@ import {
 } from "./history";
 import anchorData from "./country-anchors.json";
 import baseLabels from "./atlas-labels.json";
+import preview from "./atlas-preview.webp";
 import relief from "./atlas-relief.webp";
-import { centerMap, fitMap, moveMap, place, zoomMap, type Camera, type Coordinate, type Screen, type Size } from "./mapGeometry";
+import { constrainMap, centerMap, fitMap, moveMap, place, zoomMap, type Camera, type Coordinate, type Screen, type Size } from "./mapGeometry";
 
 const anchors: Partial<Record<string, number[]>> = anchorData;
 export const originKey = "traffic-monitor.device-location";
+let decodedRelief: HTMLImageElement | undefined;
+let reliefDecode: Promise<void> | undefined;
 
 export type MapGroup = Coordinate & { id: string; name: string; context: string; precision: "city" | "country"; rows: Destination[] };
 export type Navigation = { kind: "fit" | "home" } | { kind: "destination"; id: string };
@@ -337,7 +340,8 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
   const drag = useRef<{ pointer: number; start: Screen; camera: Camera }>(null);
   const applied = useRef<Navigation>(undefined);
   const automatic = origin ? centerMap(origin, size) : fitMap(groups, size);
-  const camera = manual ?? automatic;
+  const camera = constrainMap(manual ?? automatic, size);
+  const [showRelief, setShowRelief] = useState(() => !!decodedRelief);
   const device = origin ? place(origin, camera, size) : null;
   let nearby = 0;
   const projected = groups.map((group) => {
@@ -352,8 +356,21 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
   });
   const labels = placeLabels(projected, device, active, camera, size);
 
+  useEffect(() => {
+    let active = true;
+    reliefDecode ??= (async () => {
+      const image = new Image();
+      image.src = relief;
+      await image.decode();
+      decodedRelief = image;
+    })().catch(() => { reliefDecode = undefined; });
+    void reliefDecode.then(() => { if (active && decodedRelief) setShowRelief(true); });
+    return () => { active = false; };
+  }, []);
+
   useLayoutEffect(() => {
     const element = surface.current!;
+    setSize({ width: element.clientWidth, height: element.clientHeight });
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       setSize({ width, height });
@@ -382,7 +399,7 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
     const element = surface.current!;
     function zoomAt(x: number, y: number, factor: number) {
       const rect = element.getBoundingClientRect();
-      setManual((previous) => zoomMap(previous ?? automatic, size, { x: x - rect.left, y: y - rect.top }, factor));
+      setManual((previous) => zoomMap(constrainMap(previous ?? automatic, size), size, { x: x - rect.left, y: y - rect.top }, factor));
     }
 
     const wheel = (event: WheelEvent) => {
@@ -406,7 +423,7 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
   }, [automatic, size]);
 
   function stepZoom(factor: number) {
-    setManual((previous) => zoomMap(previous ?? automatic, size, { x: size.width / 2, y: size.height / 2 }, factor));
+    setManual((previous) => zoomMap(constrainMap(previous ?? automatic, size), size, { x: size.width / 2, y: size.height / 2 }, factor));
   }
 
   function keyboard(event: KeyboardEvent<HTMLElement>) {
@@ -441,9 +458,10 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
       }}
       onLostPointerCapture={() => { drag.current = null; }}>
       {size.width > 0 && [-1, 0, 1].map((copy) => (
-        <img key={copy} src={relief} width={8640} height={4320} alt="" draggable={false}
+        <img key={copy} src={showRelief ? relief : preview} alt="" draggable={false}
           className="map-relief" style={{ left: left + worldWidth * copy, top, width: worldWidth, height: worldHeight }} />
       ))}
+      {size.width > 0 && <>
       {device && <svg className="map-connections" aria-hidden="true">
         {projected.map((pin) => {
           const dx = pin.x - device.x;
@@ -471,6 +489,7 @@ export function DestinationMap({ groups, active, origin, navigation, onSelect }:
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12v8H4zM2 15h16" /></svg>
         </span>
       )}
+      </>}
       <div className="map-zoom-controls" role="group" aria-label="Map zoom">
         <button type="button" aria-label="Zoom Map Out" title="Zoom out" onClick={() => stepZoom(1 / 1.35)}>−</button>
         <button type="button" aria-label="Zoom Map In" title="Zoom in" onClick={() => stepZoom(1.35)}>+</button>

@@ -479,3 +479,15 @@ The production desktop fixture covered separate connections, a socket shared by 
 The normal TCP recorder also reported exactly **65,536 B received** for a separate loopback transfer. Root and desktop formatting and Clippy, 16 root tests, nine desktop tests, TypeScript, the locked production build, and diff checks passed.
 
 To repeat, build the CLI and locked production desktop, then run `python3 scripts/verify-owner-inspection.py` with X11 and WebKitWebDriver. Next, verify a service label with an already-running user service that holds a visible socket, and repeat keyboard inspection in the installed Ubuntu Wayland preview. Owner inspection is unstaged and uncommitted alongside the grouping changes on `feat/timeline-interactions`.
+
+## 2026-12-03 · Chart, map, and Summary refinements
+
+Removed the permanent Speed and App Usage inspection footers and moved keyboard bucket navigation onto the plots. Speed keeps its direction legend above the plot. The local relief image preloads, overlays wait for the base image, and the camera clamps vertical position and minimum zoom to the map viewport. Updated the selected tree row, Summary direction strips, selected app header and ranked icons.
+
+The production Linux WebKit fixture checked both charts and measured zero pixels of top and bottom overflow at maximum map zoom-out. TypeScript, the locked Tauri build, Rust formatting, root Clippy and 16 root tests passed. Visual parity with the reference and cold-start map latency have not been measured.
+
+## 2026-12-03 · Faster destination map opening
+
+Preload an 81 KB relief preview and show the map, overlays, and destination details together. Upgrade to the full-resolution atlas after it decodes. When switching from App Usage, reuse the loaded destination snapshot for the same selection and range while the next read runs.
+
+TypeScript and the locked production Tauri build passed. In the synthetic Linux WebKit/X11 fixture, the preview, both pins, and destination details were present at the two-frame probe 74 ms after clicking Map, with full atlas decoding deliberately held. Releasing the decode upgraded the image and kept both pins. The browser assertions passed before a temporary-directory cleanup race. Cold history reads and installed Wayland latency were not measured. Next, measure the first Map open on Wayland with a large recording.

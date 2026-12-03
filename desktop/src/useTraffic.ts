@@ -22,7 +22,7 @@ export function displayedPeriod(range: TrafficRange, now = Math.floor(Date.now()
   return range.period;
 }
 
-export function useTraffic(request: TrafficRequest) {
+export function useTraffic(request: TrafficRequest, showMap: boolean) {
   const inFlight = useRef<Promise<Outcome> | null>(null);
   const [result, setResult] = useState<{ request: TrafficRequest; outcome: Outcome }>();
   const [lastData, setLastData] = useState<{ data: History; request: TrafficRequest }>();
@@ -84,7 +84,8 @@ export function useTraffic(request: TrafficRequest) {
   const previous = !outcome || (error && lastData?.request === request) ? lastData : undefined;
   return {
     history: history ?? (previous?.request.range === request.range &&
-      previous.request.appUsageSpan === request.appUsageSpan && previous.request.target === request.target ? previous.data : undefined),
+      (showMap || previous.request.appUsageSpan === request.appUsageSpan) &&
+      previous.request.target === request.target ? previous.data : undefined),
     calendar: history?.calendar ?? (lastData && lastData.request.calendar[0] === request.calendar[0] &&
       lastData.request.calendar.length <= request.calendar.length &&
       lastData.request.target === request.target ? lastData.data.calendar : undefined),

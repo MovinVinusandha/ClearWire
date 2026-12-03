@@ -283,28 +283,25 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
     <aside className="summary-panel" aria-labelledby="summary-title">
       <header className="summary-heading">
         <div className="summary-toolbar">
-          <h2 id="summary-title">Summary</h2>
+          <h2 id="summary-title" className="summary-identity">
+            {selectedApp && <TrafficIcon target={selection} fallback="app" />}
+            {selection.kind === "app" ? context : "Summary"}
+          </h2>
           <div className="window-drag" data-tauri-drag-region />
           <WindowClose name="Traffic" onError={onWindowError} />
         </div>
-        <p className="summary-name" translate="no">
-          {(selection.kind === "app" || selection.kind === "endpoint") &&
-            <TrafficIcon target={selection} fallback="app" />}
-          <span title={context}>{context}</span>
-        </p>
+        {selection.kind !== "app" && <p className="summary-name" translate="no"><span>{context}</span></p>}
         {detail && <p className="summary-detail muted" translate="no">{detail}</p>}
       </header>
       <div className="summary-content">
         <section className="bandwidth-summary" aria-labelledby="bandwidth-total-title">
-          <h3 id="bandwidth-total-title">Total Bandwidth</h3>
+          <h3 className="sr-only" id="bandwidth-total-title">Total Bandwidth</h3>
           <dl className="totals">
             {directions.map((key) => (
-              <div className={`total-card ${key}`} key={key}>
-                <dt className="series"><Icon name={key} />{directionLabel[key]}</dt>
+              <div className={`total-card ${key}`} key={key} title={`${directionLabel[key]} · ${totals ? exactBytes(totals[key]) : "—"}`}>
+                <dt className="series"><Icon name={key} /><span className="sr-only">{directionLabel[key]}</span></dt>
                 <dd className="total-amount">{totals ? readableBytes(totals[key]) : "—"}</dd>
-                {totals && totals[key] !== null && readableBytes(totals[key]) !== exactBytes(totals[key]) && (
-                  <dd className="total-exact">{exactBytes(totals[key])}</dd>
-                )}
+                {totals && <dd className="total-exact sr-only">{exactBytes(totals[key])}</dd>}
               </div>
             ))}
           </dl>
@@ -385,7 +382,7 @@ function App() {
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
-  const { history, calendar: calendarData, error, pending, shown } = useTraffic(request);
+  const { history, calendar: calendarData, error, pending, shown } = useTraffic(request, showMap);
   const selection = useMemo(() => {
     if (!shown || !target.path) return target;
     const application = target.kind === "group" ? target.application

@@ -187,6 +187,14 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
     <figure className="chart" aria-labelledby="chart-title">
       <div className="chart-scale">
         <span className="axis-unit">{units[unit]}{scale.logarithmic && " · Log scale"}</span>
+      <div className="legend">
+        {directions.map((key) => (
+          <span key={key} className={`series ${key}`}>
+            {mode === "area" ? <Icon name={key} /> : <i aria-hidden="true" />}
+            {directionLabel[key]}
+          </span>
+        ))}
+      </div>
         <span>{playback.paused && "Paused · "}{decimal.format(seconds)}&nbsp;s per bucket</span>
       </div>
       <div className="chart-body">
@@ -194,7 +202,12 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
           {[1, 0.75, 0.5, 0.25, 0].map((fraction) =>
             <span key={fraction}>{formatRate(scale.tick(fraction) / 1024 ** unit)}</span>)}
         </div>
-        <div className="plot" aria-hidden="true" data-from={period.from} data-to={period.to}
+        <div className="plot" tabIndex={0} role="group" aria-label={`Speed plot. Use arrow keys to inspect. ${describe(current)}`}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+            event.preventDefault();
+            inspect(index + (event.key === "ArrowLeft" ? -1 : 1));
+          }} data-from={period.from} data-to={period.to}
           onPointerLeave={() => setHovered(null)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
@@ -298,50 +311,7 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
           ))}
         </div>
       </div>
-      <div className="legend">
-        {directions.map((key) => (
-          <span key={key} className={`series ${key}`}>
-            {mode === "area" ? <Icon name={key} /> : <i aria-hidden="true" />}
-            {directionLabel[key]}
-          </span>
-        ))}
-      </div>
-      <div className="inspection">
-        <div className="inspection-results">
-          <p className="bucket-time" tabIndex={0}>
-            <span className="sr-only">Current bucket. {describe(current)}</span>
-            <time aria-hidden="true" dateTime={new Date(current.from * 1000).toISOString()}
-              title={`[${current.from}, ${current.to})`}>{dateTime(current.from)} UTC</time>
-            <span aria-hidden="true">{current.bucket ? `${decimal.format(current.to - current.from)} s interval` : "No recorded deltas"}</span>
-          </p>
-          {directions.map((key) => {
-            const bytes = current.bucket?.[key] ?? null;
-            const value = bandwidthRate(bytes, current.to - current.from);
-            return (
-              <div key={key} className="bucket-value">
-                <strong className={`series ${key}`}>
-                  <Icon name={key} /><span className="sr-only">{directionLabel[key]} </span>
-                  {bandwidthLabel(value)}
-                </strong>
-                {bytes !== null && <span>{exactBytes(bytes)}</span>}
-              </div>
-            );
-          })}
-        </div>
-        {slots.length > 1 && (
-          <div className="bucket-stepper" aria-label="Inspect buckets" role="group">
-            <button type="button" className="icon-button" aria-label="Previous Bucket" title="Previous Bucket"
-              aria-disabled={index === 0} onClick={() => inspect(index - 1)}>
-              <Icon name="left" />
-            </button>
-            <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
-            <button type="button" className="icon-button" aria-label="Next Bucket" title="Next Bucket"
-              aria-disabled={index === slots.length - 1} onClick={() => inspect(index + 1)}>
-              <Icon name="right" />
-            </button>
-          </div>
-        )}
-      </div>
+      <span className="sr-only" role="status">{announcement}</span>
     </figure>
   );
 }

@@ -1163,3 +1163,22 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
   padding-block: 5px;
 }
 .owner-address bdi { font-family: ui-monospace, monospace; }
+
+.tree-row[aria-selected="true"],
+.tree-row.level-1[aria-selected="true"] {
+  background: #206cc5;
+  color: white;
+  border-radius: 5px;
+  margin-inline: 4px;
+  box-shadow: none;
+}
+.tree-row[aria-selected="true"] :is(.tree-chevron, .icon, .muted, .tree-usage, .tree-inspection) { color: inherit; }
+.tree-row[aria-selected="true"]::before { display: none; }
+.summary-identity { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.summary-identity > .icon { width: 32px; height: 32px; flex: none; }
+.ranking button { grid-template-columns: 22px minmax(0, 1fr); }
+.ranking button > .icon { width: 22px; height: 22px; align-self: center; }
+.total-card { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding: 3px 6px; }
+.total-card .total-amount { font-size: 1rem; font-variant-numeric: tabular-nums; }
+
+.chart-scale .legend { padding: 0; }
