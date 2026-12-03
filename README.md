@@ -132,7 +132,7 @@ Run `python3 scripts/verify-connection-grouping.py` after building the productio
 
 #### Inspect an unattributed endpoint
 
-Expand **Unattributed** and select a specific endpoint in any grouping. Choose **Inspect owner** in Summary to take a fresh local snapshot. The result includes the inspection time, transport, address family, numeric endpoints and IPv6 scope where available, plus process names and PIDs when Linux exposes them. A systemd service appears with its exact name and system or user manager when the process’s cgroup identifies it. Desktop scopes and user slices do not produce service labels.
+Expand **Unattributed** and select a specific endpoint in any grouping. Summary automatically takes a fresh local snapshot for the selected endpoint. The result includes the inspection time, transport, address family, numeric endpoints and IPv6 scope where available, plus process names and PIDs when Linux exposes them. A systemd service appears with its exact name and system or user manager when the process’s cgroup identifies it. Desktop scopes and user slices do not produce service labels.
 
 - **Live candidates** are sockets that currently match the recorded remote endpoint and protocol. The database saves no socket identifier for these records, so even one candidate cannot establish historical ownership. Separate sockets get separate entries. **Shared socket** means multiple visible processes hold the same socket.
 - **No matching connection currently visible** means the lookup returned no matching socket from the current network namespace. If a socket is visible and its owner cannot be read, it shows **Owner unavailable**. Permission restrictions and unsupported transports are reported when detected.

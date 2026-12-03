@@ -1147,16 +1147,7 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
   gap: 4px;
   padding-block: 4px;
 }
-.inspect-owner {
-  justify-self: start;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
-  font-weight: 600;
-}
-.inspect-owner:hover { background: var(--hover); }
-.inspect-owner[aria-disabled="true"] { color: var(--muted); }
+
 .owner-status { font-weight: 650; }
 .owner-status:empty { margin: 0; }
 .owner-inspection p { overflow-wrap: anywhere; }

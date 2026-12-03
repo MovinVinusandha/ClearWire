@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { dateTime } from "./history";
 
 type Owner = { pid: number; name: string; service: { name: string; scope: "system" | "user" } | null };
@@ -11,37 +11,29 @@ type Result = { inspectedAt: number } & (
 );
 
 export function OwnerInspection({ endpoint }: { endpoint?: string }) {
-  const [pending, setPending] = useState(false);
   const [result, setResult] = useState<Result>();
   const [failed, setFailed] = useState(false);
-  if (!endpoint) return <p className="owner-inspection muted">Select an endpoint under Unattributed to inspect its live owner.</p>;
+  useEffect(() => {
+    if (!endpoint) return;
+    let active = true;
+    invoke<Result>("inspect_owner", { endpoint }).then(
+      value => { if (active) setResult(value); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [endpoint]);
 
-  async function inspect() {
-    if (pending) return;
-    setPending(true);
-    setResult(undefined);
-    setFailed(false);
-    try {
-      setResult(await invoke<Result>("inspect_owner", { endpoint }));
-    } catch {
-      setFailed(true);
-    } finally {
-      setPending(false);
-    }
-  }
+  if (!endpoint) return <p className="owner-inspection muted">Select an endpoint under Unattributed to see live candidates.</p>;
 
   const visible = result?.kind === "visible" ? result : undefined;
   const status = failed ? "Owner inspection could not finish."
     : visible ? visible.connections.length ? "Live candidates" : "No matching connection currently visible"
     : result?.kind === "restricted" ? "Socket inspection is restricted by local permissions."
     : result?.kind === "unsupported" ? "This transport protocol cannot be inspected."
-    : result?.kind === "unavailable" ? "Could not read the current socket table." : "";
+    : result?.kind === "unavailable" ? "Could not read the current socket table." : "Checking for live candidates…";
 
   return (
     <section className="owner-inspection" aria-label="Connection ownership">
-      <button type="button" className="inspect-owner" onClick={() => void inspect()} aria-disabled={pending}>
-        {pending ? "Inspecting…" : "Inspect owner"}
-      </button>
       <p role="status" className="owner-status">{status}</p>
       {result && <p className="muted">Inspected {dateTime(result.inspectedAt)} UTC</p>}
       {visible && <>

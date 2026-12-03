@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show live owner candidates automatically for selected Unattributed endpoints.
+
 - Inspect and copy the recorded executable path from Summary. View recorded systemd evidence, local launcher identity, and connection details for the selected application or endpoint.
 
 - Start with Interfaces collapsed, match the sidebar hover shape to the selection, and show a callout above the inspected calendar column.
