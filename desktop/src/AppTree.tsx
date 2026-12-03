@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  ALL, appName, applicationTarget, byApplication, directions, sumBytes, targetDetail, targetKey, targetName,
-  type AppLabels, type ByteCounts, type Destination, type Target,
+  exactBytes, targetKey, usageBytes, volume, type AppLabels, type Destination, type Target,
 } from "./history";
+import { connectionTree, groupings, visibleConnections, type ConnectionNode, type Grouping } from "./connectionTree";
 
-type Node = {
-  target?: Target; key: string; parent: string | null; level: number; children: boolean; bytes?: ByteCounts;
-};
+type Node = Omit<ConnectionNode, "target" | "bytes"> & Pick<Partial<ConnectionNode>, "target" | "bytes">;
 type Props = {
   destinations: Destination[];
   applications: AppLabels;
   interfaces: string[];
   selection: Target;
+  grouping: Grouping;
+  onGrouping: (value: Grouping) => void;
   expanded: Set<string>;
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
@@ -22,10 +22,10 @@ type Props = {
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, selection, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, selection, grouping, onGrouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
-  const [focusedTarget, setFocusedTarget] = useState<Target>();
+  const [focused, setFocused] = useState<{ grouping: Grouping; target?: Target }>();
   useEffect(() => {
     if (!reveal) return;
     const row = [...(tree.current?.querySelectorAll<HTMLElement>(".tree-row") ?? [])]
@@ -35,68 +35,24 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
   }, [reveal]);
   const term = search.trim().toLocaleLowerCase();
   const selected = targetKey(selection);
-  const groups = byApplication(destinations);
-  const retained = focusedTarget ? [selection, focusedTarget] : [selection];
-  for (const target of retained) {
-    if ((target.kind === "app" || target.kind === "endpoint") && !groups.has(target.app)) {
-      groups.set(target.app, []);
-    }
-  }
-  const totals = new Map(Array.from(groups, ([app, rows]) => [app, sumBytes(rows)]));
-  const peak = directions.reduce((value, direction) => {
-    for (const bytes of totals.values()) value = Math.max(value, Number(bytes[direction] ?? 0));
-    return value;
-  }, 1);
-
+  const focusedTarget = focused?.grouping === grouping ? focused.target : undefined;
+  const catalog = useMemo(() => connectionTree(destinations, applications, grouping),
+    [destinations, applications, grouping]);
+  const connections = useMemo(() => visibleConnections(catalog, expanded, term, [selection, focusedTarget]),
+    [catalog, expanded, term, selection, focusedTarget]);
   const isOpen = (key: string) => Boolean(term) || expanded.has(key);
   const names = interfaces.filter((name) => name.toLocaleLowerCase().includes(term));
   const nodes: Node[] = [];
   if (names.length) {
-    nodes.push({ key: "interfaces", parent: null, level: 1, children: true });
+    nodes.push({ key: "interfaces", parent: null, level: 1, children: true, label: "Interfaces", icon: "adapter" });
     if (isOpen("interfaces")) {
       for (const name of names) {
         const target: Target = { kind: "interface", name };
-        nodes.push({ target, key: targetKey(target), parent: "interfaces", level: 2, children: false });
+        nodes.push({ target, key: targetKey(target), parent: "interfaces", level: 2, children: false, label: name, icon: "adapter" });
       }
     }
   }
-  nodes.push({ target: ALL, key: "all", parent: null, level: 1, children: true });
-  let matches = 0;
-  for (const [id, rows] of groups) {
-    const previous = retained.find((target): target is Extract<Target, { app: string | null }> =>
-      "app" in target && target.app === id);
-    const app = { ...(rows.length || !previous ? applicationTarget(id, rows, applications) : previous), kind: "app" } as const;
-    const key = targetKey(app);
-    const includes = (text: string) => text.toLocaleLowerCase().includes(term);
-    const appMatches = [appName(app), ...(app.processNames ?? [])].some(includes);
-    const visible = term || expanded.has("all");
-    const endpoints = retained.filter((target) => target.kind === "endpoint" && target.app === id);
-    if (!isOpen(key) || !visible) {
-      if (visible) {
-        nodes.push({ target: app, key, parent: "all", level: 2, children: Boolean(rows.length || endpoints.length), bytes: totals.get(id) });
-      }
-      matches++;
-      continue;
-    }
-    const remotes = new Map<string, { target: Extract<Target, { kind: "endpoint" }>; bytes?: ByteCounts }>();
-    for (const row of rows) {
-      const target = { ...app, kind: "endpoint", remote: row.remote, hostNames: row.hostNames } as const;
-      remotes.set(row.remote, { target, bytes: row });
-    }
-    for (const target of endpoints) {
-      if (target.kind === "endpoint" && !remotes.has(target.remote)) {
-        remotes.set(target.remote, { target });
-      }
-    }
-    const entries = [...remotes.values()].filter(({ target }) =>
-      appMatches || includes(target.remote) || includes(targetName(target)) || (target.hostNames?.names ?? []).some(includes));
-    if (!appMatches && !entries.length) continue;
-    matches++;
-    nodes.push({ target: app, key, parent: "all", level: 2, children: entries.length > 0, bytes: totals.get(id) });
-    for (const { target, bytes } of entries) {
-      nodes.push({ target, key: targetKey(target), parent: key, level: 3, children: false, bytes });
-    }
-  }
+  nodes.push(...connections);
   const tabKey = nodes.some((node) => node.key === focusKey) ? focusKey : "all";
 
   function activate(node: Node) {
@@ -141,35 +97,39 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
         <div className="tree-search">
           <label className="search">
             <Icon name="search" />
-            <span className="sr-only">Search applications, endpoints, and interfaces</span>
+            <span className="sr-only">Search applications, domains, IP addresses, countries, and interfaces</span>
             <input type="search" name="tree-search" autoComplete="off" spellCheck={false}
               placeholder="Search…" value={search}
               onChange={(event) => onSearch(event.target.value)} />
           </label>
         </div>
-        <div className="pane-heading-row">
-          <h2 id="tree-title">Applications &amp; Interfaces</h2>
+        <div className="tree-grouping">
+          <h2 className="sr-only" id="tree-title">Connections and interfaces</h2>
+          <label htmlFor="connection-grouping">Group by</label>
+          <select id="connection-grouping" name="connection-grouping" value={grouping}
+            onChange={(event) => onGrouping(event.target.value as Grouping)}>
+            {Object.entries(groupings).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
         </div>
       </div>
       <p className="sr-only" id="tree-help">Use arrow keys to move or expand. Press Enter or Space to select.</p>
       <div className="tree-scroll" ref={tree} role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTarget(undefined);
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
         }}
         data-large-list={nodes.length > 50 ? "" : undefined}>
         {nodes.map((node, index) => {
-          const label = node.target?.kind === "interface" ? node.target.name
-            : node.target ? targetName(node.target) : "Interfaces";
-          const detail = node.target && targetDetail(node.target);
-          const icon = node.target?.kind === "interface" ? "adapter"
-            : node.level === 1 ? "network" : node.level === 2 ? "app" : "network";
+          const { label, detail, icon, bytes } = node;
+          const usage = bytes && usageBytes(bytes.received === null && bytes.sent === null ? null : volume(bytes).toString());
+          const counts = bytes && `Received ${exactBytes(bytes.received)} · Sent ${exactBytes(bytes.sent)}`;
+          const inspection = [label, detail !== label ? detail : undefined, counts].filter(Boolean).join("\n");
           return (
-            <div key={node.key} data-key={node.key} className={`tree-row level-${node.level}`}
-              role="treeitem" aria-level={node.level} aria-selected={node.target ? node.key === selected : undefined}
+            <div key={node.key} data-key={node.key} className={`tree-row level-${node.level}${node.key === "all" ? " tree-root" : ""}`}
+              role="treeitem" aria-label={inspection} title={inspection} aria-level={node.level} aria-selected={node.target ? node.key === selected : undefined}
               aria-expanded={node.children ? isOpen(node.key) : undefined}
               tabIndex={node.key === tabKey ? 0 : -1} onFocus={() => {
                 setFocusKey(node.key);
-                setFocusedTarget(node.target);
+                setFocused({ grouping, target: node.target });
               }}
               onKeyDown={(event) => handleKey(event, node, index)}
               onClick={(event) => {
@@ -183,26 +143,22 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
               <span className="tree-chevron" data-toggle={node.children ? "" : undefined} aria-hidden="true">
                 {node.children && <Icon name={isOpen(node.key) ? "down" : "right"} />}
               </span>
-              <TrafficIcon target={node.target?.kind === "endpoint" ? undefined : node.target} fallback={icon} />
+              <TrafficIcon target={icon === "app" ? node.target : undefined} fallback={icon} />
               <span className="traffic-label" translate={node.target && node.target.kind !== "all" ? "no" : undefined}>
-                <span className="tree-label" title={label}>{label}</span>
-                {detail && <span className="traffic-detail" title={detail}>{detail}</span>}
+                <span className="tree-label">{label}</span>
+                {detail && icon === "country" && <span className="country-code" aria-hidden="true">{detail}</span>}
               </span>
-              {node.bytes && (
-                <span className="activity" aria-hidden="true">
-                  {directions.map((key) => (
-                    <span className={key} key={key}>
-                      <i style={{ width: `${100 * Math.sqrt(Number(node.bytes?.[key] ?? 0) / peak)}%` }} />
-                    </span>
-                  ))}
-                </span>
-              )}
+              {usage && <span className="tree-usage" aria-hidden="true">{usage}</span>}
+              {counts && <span className="tree-inspection" aria-hidden="true">
+                {detail && detail !== label && <span>{detail}</span>}
+                <span>{counts}</span>
+              </span>}
             </div>
           );
         })}
       </div>
-      {matches === 0 && names.length === 0 && (
-        <p className="tree-empty" role="status">{term ? "No matching traffic sources." : "No applications in this interval."}</p>
+      {((term && connections.length === 1) || (!term && !connections[0].children)) && names.length === 0 && (
+        <p className="tree-empty" role="status">{term ? "No matching traffic sources." : "No connections in this interval."}</p>
       )}
       {footer}
     </aside>
@@ -210,7 +166,9 @@ export function AppTree({ destinations, applications, interfaces, selection, exp
 }
 
 export function TrafficIcon({ target, fallback }: { target?: Target; fallback: string }) {
-  const icon = (target?.kind === "app" || target?.kind === "endpoint") && target.appLabel?.icon;
+  const app = target?.kind === "group" ? target.application
+    : target?.kind === "app" || target?.kind === "endpoint" ? target : undefined;
+  const icon = app?.appLabel?.icon;
   return icon ? <img className="icon app-icon" src={icon} width={15} height={15} alt="" /> : <Icon name={fallback} />;
 }
 
@@ -225,6 +183,8 @@ const shapes: Record<string, ReactNode> = {
   plus: <path d="M6 12h12m-6-6v12" />,
   right: <path d="m10 7 5 5-5 5" />,
   app: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M4 9h16" /></>,
+  server: <><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M6 7.5h1m-1 9h1" /></>,
+  country: <path d="M5 21V4m0 1c5-5 9 4 14 0v10c-5 4-9-5-14 0" />,
   adapter: <><rect x="4" y="6" width="16" height="12" rx="2" /><path d="M8 10v3m4-3v3m4-3v3" /></>,
   endpoint: <><circle cx="12" cy="12" r="4" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></>,
   network: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z" /></>,

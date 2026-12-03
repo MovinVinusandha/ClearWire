@@ -21,9 +21,56 @@ use traffic_monitor::history::{self, Range, Selection};
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Target {
     All,
-    App { app: Option<String> },
-    Endpoint { app: Option<String>, remote: String },
-    Interface { name: String },
+    App {
+        app: Option<String>,
+    },
+    Endpoint {
+        app: Option<String>,
+        remote: String,
+    },
+    Interface {
+        name: String,
+    },
+    Group {
+        group: RemoteGroup,
+        application: Option<GroupApplication>,
+    },
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+enum RemoteGroup {
+    Domain(Option<String>),
+    RawIp(String),
+    Server(String),
+    Country(Option<String>),
+}
+
+#[derive(Deserialize)]
+struct GroupApplication {
+    app: Option<String>,
+}
+
+fn domain(names: Option<&labels::HostNames>) -> Option<&str> {
+    match names?.names.as_slice() {
+        [name] => Some(name),
+        _ => None,
+    }
+}
+
+impl RemoteGroup {
+    fn contains(&self, remote: &str, database: &geolocation::Databases) -> bool {
+        match self {
+            Self::Domain(value) => domain(labels::destination(remote)) == value.as_deref(),
+            Self::RawIp(value) => {
+                domain(labels::destination(remote)).is_none() && labels::server(remote) == *value
+            }
+            Self::Server(value) => labels::server(remote) == *value,
+            Self::Country(value) => {
+                geolocation::locate(remote, database).country_group() == value.as_deref()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -64,7 +111,8 @@ struct Destination {
     app: Option<String>,
     remote: String,
     process_names: BTreeSet<String>,
-    host_names: Option<labels::HostNames>,
+    host_names: Option<&'static labels::HostNames>,
+    server: String,
     location: Option<geolocation::Location>,
     #[serde(flatten)]
     bytes: ByteCounts,
@@ -126,27 +174,20 @@ async fn read_history(
     app_usage_span: Option<i64>,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let include_locations =
-            app_usage_span.is_none() && !matches!(target, Target::Interface { .. });
+        let data_dir = app.path().app_data_dir().ok();
+        let database = geolocation::database(data_dir.as_deref(), false);
         let mut history = read(
             path,
             period,
             target,
             calendar.unwrap_or_default(),
             app_usage_span,
+            database,
         )?;
-        if include_locations {
-            let data_dir = app.path().app_data_dir().ok();
-            let database = geolocation::database(data_dir.as_deref(), false);
-            history.geolocation = Some(database.status);
-            for row in &mut history.destinations {
-                row.location = Some(geolocation::locate(&row.remote, &database));
-            }
-        }
         let (send, receive) = mpsc::sync_channel(1);
         app.run_on_main_thread(move || {
             labels::LABELS.with_borrow_mut(|labels| {
-                for row in &mut history.destinations {
+                for row in &history.destinations {
                     if let Some(id) = row.app.as_deref() {
                         if let Some(path) = id.strip_prefix("exe:") {
                             if !history.applications.contains_key(id) {
@@ -156,7 +197,6 @@ async fn read_history(
                             }
                         }
                     }
-                    row.host_names = labels.destination(&row.remote);
                 }
             });
             let _ = send.send(history);
@@ -174,6 +214,7 @@ fn read(
     target: Target,
     calendar: Vec<Period>,
     app_usage_span: Option<i64>,
+    database: std::sync::Arc<geolocation::Databases>,
 ) -> Result<History, ReadError> {
     let path = match path {
         Some(path) => path,
@@ -192,11 +233,27 @@ fn read(
         .map(|period| Range::new(period.from, period.to))
         .transpose()
         .map_err(ReadError::from_error)?;
+    let predicate: Option<history::RemoteFilter> = match &target {
+        Target::Group { group, .. } => {
+            let group = group.clone();
+            let database = database.clone();
+            Some(std::sync::Arc::new(move |remote| {
+                group.contains(remote, &database)
+            }))
+        }
+        _ => None,
+    };
     let selection = match &target {
         Target::All => Selection::All,
         Target::App { app } => Selection::App(app.as_deref()),
         Target::Endpoint { app, remote } => Selection::Endpoint(app.as_deref(), remote),
         Target::Interface { name } => Selection::Interface(name),
+        Target::Group { application, .. } => Selection::Group(
+            application
+                .as_ref()
+                .map(|application| application.app.as_deref()),
+            predicate.as_ref().expect("group predicate"),
+        ),
     };
     let calendar = calendar
         .into_iter()
@@ -222,16 +279,17 @@ fn read(
         interfaces: snapshot.interfaces,
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
         applications: HashMap::new(),
-        geolocation: None,
+        geolocation: Some(database.status),
         destinations: snapshot
             .destinations
             .into_iter()
             .map(|row| Destination {
                 app: row.app,
+                host_names: labels::destination(&row.remote),
+                server: labels::server(&row.remote),
+                location: Some(geolocation::locate(&row.remote, &database)),
                 remote: row.remote,
                 process_names: row.process_names,
-                host_names: None,
-                location: None,
                 bytes: row.bytes.into(),
             })
             .collect(),

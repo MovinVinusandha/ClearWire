@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
+import { groupingKey, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
 import { AppUsageChart } from "./AppUsageChart";
 import { CalendarUsage } from "./CalendarUsage";
@@ -13,8 +14,8 @@ import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeri
   type CalendarScale } from "./calendar";
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
-  ALL, appName, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, directionLabel, directions, exactBytes,
-  parseDateInput, periodLabel, readableBytes, refreshTarget, sumBytes, targetDetail, targetKey, targetName, volume,
+  ALL, applicationTarget, byApplication, decimal, dateInput, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
+  parseDateInput, periodLabel, readableBytes, sumBytes, targetDetail, targetKey, targetName, volume,
   type ByteCounts, type History, type Target, type Period,
 } from "./history";
 import { defaultWindowSeconds, displayedPeriod, recentPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
@@ -267,12 +268,14 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
   history?: History; totals?: ByteCounts;
   selection: Target; onSelect: (target: Target) => void; onWindowError: (message: string) => void;
 }) {
-  const catalog = history?.destinations ?? [];
+  const catalog = destinationsFor(history?.destinations ?? [], selection.kind === "interface" ? ALL : selection);
   const period = history?.period;
   const applications = [...byApplication(catalog)].map(([app, rows]) => ({
     target: applicationTarget(app, rows, history?.applications ?? {}), bytes: sumBytes(rows),
   }));
-  const currentApp = selection.kind === "endpoint" ? targetKey({ kind: "app", app: selection.app }) : targetKey(selection);
+  const selectedApp = selection.kind === "group" ? selection.application
+    : selection.kind === "app" || selection.kind === "endpoint" ? selection : undefined;
+  const currentApp = selectedApp ? targetKey({ kind: "app", app: selectedApp.app }) : targetKey(selection);
   const context = targetName(selection);
   const detail = targetDetail(selection);
 
@@ -306,7 +309,7 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
             ))}
           </dl>
         </section>
-        {("app" in selection && selection.app === null) && (
+        {selectedApp?.app === null && (
           <OwnerInspection key={targetKey(selection)} endpoint={selection.kind === "endpoint" ? selection.remote : undefined} />
         )}
         <details className="active-period" open>
@@ -326,7 +329,11 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
 }
 
 function App() {
-  const [target, setTarget] = useState<Target>(ALL);
+  const [{ target, filter }, setScope] = useState({ target: ALL, filter: ALL });
+  function setTarget(next: Target) {
+    setScope(({ filter }) => ({ target: next, filter: targetKey(filter) === targetKey(next) ? filter : next }));
+  }
+  const [grouping, setGrouping] = useState(readGrouping);
   const [centerRange, setCenterRange] = useState<TrafficRange | null>(null);
   const [resumeSeconds, setResumeSeconds] = useState<number>();
   const [pausedFrame, setPausedFrame] = useState<{ context: object; data: History }>();
@@ -355,8 +362,8 @@ function App() {
   const liveSpan = "seconds" in range ? range.seconds : range.live ? parent.to - parent.from : null;
   const appUsageSpan = showUsage ? liveSpan ?? 0 : null;
   const request = useMemo<TrafficRequest>(() => ({
-    range, target, calendar: startedColumns, appUsageSpan,
-  }), [range, target, startedColumns, appUsageSpan]);
+    range, target: filter, calendar: startedColumns, appUsageSpan,
+  }), [range, filter, startedColumns, appUsageSpan]);
   const [expanded, setExpanded] = useState(() => new Set(["all", "interfaces"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [origin, setOrigin] = useState(readOrigin);
@@ -379,12 +386,25 @@ function App() {
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
   const { history, calendar: calendarData, error, pending, shown } = useTraffic(request);
-  const selection = refreshTarget(request.target, shown);
+  const selection = useMemo(() => {
+    if (!shown || !target.path) return target;
+    const application = target.kind === "group" ? target.application
+      : target.kind === "app" || target.kind === "endpoint" ? target : undefined;
+    if (!application) return target;
+    const rows = shown.destinations.filter((row) => row.app === application.app);
+    const row = destinationsFor(rows, target)[0] ?? target.endpoint;
+    if (!row) return target;
+    const app = rows.length ? applicationTarget(application.app, rows, shown.applications)
+      : { ...application, kind: "app" as const };
+    const path = rowPath(row, app, grouping).slice(0, target.path.length);
+    const step = path.at(-1)!;
+    return targetKey(step.target) === targetKey(target) ? { ...step.target, path, endpoint: step.endpoint } : target;
+  }, [grouping, shown, target]);
   const rangePeriod = history?.period ?? displayedPeriod(range) ?? shown?.period ?? null;
   const rangeBounds = shown?.bounds ?? null;
 
   // Explicit filter, range, and view changes can still be inspected while paused.
-  const graphContext = useMemo(() => ({}), [target, centerRange, calendar, view]);
+  const graphContext = useMemo(() => ({}), [filter, centerRange, calendar, view]);
   const graphHistory = pausedFrame?.context === graphContext ? pausedFrame.data : history;
   const graphPeriod = graphHistory?.period ?? rangePeriod;
 
@@ -403,22 +423,67 @@ function App() {
     },
   };
 
-  function select(target: Target, reveal = false) {
-    if (reveal) {
-      setSearch("");
-      setRevealTarget({ key: targetKey(target) });
-      setExpanded((previous) => {
-        const next = new Set(previous).add("all");
-        if (target.kind === "app" || target.kind === "endpoint") {
-          next.add(targetKey({ kind: "app", app: target.app }));
+  function expose(target: Target) {
+    setExpanded((previous) => {
+      const next = new Set(previous).add("all");
+      for (const step of target.path?.slice(0, -1) ?? []) next.add(targetKey(step.target));
+      return next;
+    });
+    setRevealTarget({ key: targetKey(target) });
+  }
+
+  function select(next: Target, reveal = false) {
+    if (reveal && next.kind === "app") {
+      const app = next.app;
+      const row = destinationsFor(shown?.destinations ?? [], selection.kind === "interface" ? ALL : selection)
+        .find((row) => row.app === app);
+      if (row) {
+        const grouped = (selection.kind === "group" || selection.kind === "endpoint") && grouping !== "application";
+        if (!grouped && grouping !== "application") {
+          setGrouping("application");
+          localStorage.setItem(groupingKey, "application");
         }
-        return next;
-      });
+        const path = rowPath(row, next, grouped ? grouping : "application").slice(0, grouped ? 2 : 1);
+        next = { ...path.at(-1)!.target, path };
+      }
+      setSearch("");
+      expose(next);
     }
-    if (targetKey(selection) === targetKey(target)) return;
-    const context = target.kind === "endpoint" ? ` for ${appName(target)}` : "";
-    setSelectionAnnouncement(`Selected ${targetName(target)}${context}.`);
-    setTarget(target);
+    if (targetKey(selection) === targetKey(next)) {
+      if (targetName(selection) !== targetName(next)) setTarget(next);
+      return;
+    }
+    setSelectionAnnouncement(`Selected ${targetName(next)}.`);
+    setTarget(next);
+  }
+
+  function changeGrouping(next: Grouping) {
+    setGrouping(next);
+    localStorage.setItem(groupingKey, next);
+    if (selection.kind === "interface" || selection.kind === "all") return;
+    const application = selection.kind === "group" ? selection.application : selection;
+    const row = destinationsFor(shown?.destinations ?? [], selection)[0] ?? selection.endpoint;
+    if (row && application) {
+      const path = rowPath(row, { ...application, kind: "app" }, next);
+      const index = path.findIndex(({ target }) => {
+        if (targetKey(target) === targetKey(selection)) return true;
+        return target.kind === "group" && selection.kind === "group" &&
+          Boolean(target.application && selection.application) &&
+          target.group.value === selection.group.value && domainName(row) === null &&
+          ((target.group.kind === "server" && selection.group.kind === "rawIp") ||
+            (target.group.kind === "rawIp" && selection.group.kind === "server"));
+      });
+      if (index >= 0) {
+        const step = path[index];
+        const retained = { ...step.target, path: path.slice(0, index + 1), endpoint: step.endpoint };
+        expose(retained);
+        setTarget(retained);
+        setSelectionAnnouncement(`Selected ${targetName(retained)}.`);
+        return;
+      }
+    }
+    expose(ALL);
+    select(ALL);
   }
 
   function changeRange(range: TrafficRange) {
@@ -459,7 +524,8 @@ function App() {
   }
 
   const selectedDestinations = destinationsFor(history?.destinations ?? [], selection);
-  const mapTraffic = showMap ? groupDestinations(selectedDestinations) : undefined;
+  const map = showMap ? groupDestinations(selectedDestinations) : undefined;
+  const mapTraffic = map?.groups;
   const activeLocation = mapSelection && mapTraffic?.some(({ id }) => id === mapSelection)
     ? mapSelection : mapTraffic?.[0]?.id ?? "";
 
@@ -480,7 +546,7 @@ function App() {
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
         <AppTree destinations={shown?.destinations ?? []} applications={shown?.applications ?? {}} interfaces={shown?.interfaces ?? []}
-          selection={selection} expanded={expanded} onSelect={select}
+          selection={selection} grouping={grouping} onGrouping={changeGrouping} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
             <div className="tree-toolbar">
@@ -492,7 +558,7 @@ function App() {
                 }}>
                 <Icon name="settings" />
               </button>
-              {mapTraffic && <>
+              {map && <>
                 <button type="button" className="map-destinations-trigger" popoverTarget="map-destinations"
                   aria-haspopup="dialog">Destinations</button>
                 <div className="map-device-popover" ref={destinationsPanel} id="map-destinations" popover="auto"
@@ -503,7 +569,7 @@ function App() {
                     <button type="button" popoverTarget="map-destinations" popoverTargetAction="hide"
                       onClick={() => setNavigation({ kind: "fit" })}>Fit Destinations</button>
                   </div>
-                  <MapInspector groups={mapTraffic} active={activeLocation} applications={history?.applications ?? {}}
+                  <MapInspector groups={map.groups} unplotted={map.unplotted} active={activeLocation} applications={history?.applications ?? {}}
                     status={history?.geolocation ?? null} hasOrigin={origin !== null} reveal={revealLocation} onSelect={inspectLocation} />
                 </div>
               </>}

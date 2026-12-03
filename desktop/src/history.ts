@@ -6,11 +6,20 @@ export type AppLabels = Record<string, AppLabel>;
 type HostNames = { names: string[]; source: string };
 type Application = { app: string | null; appLabel?: AppLabel; processNames?: string[] };
 
-export type Target =
+export type RemoteGroup =
+  | { kind: "rawIp" | "server"; value: string }
+  | { kind: "domain" | "country"; value: string | null };
+
+export type TreeStep = { target: BareTarget; label: string; icon: string; endpoint?: EndpointIdentity; detail?: string; search?: string[] };
+
+export type EndpointIdentity = Pick<Destination, "remote" | "server" | "hostNames" | "location">;
+export type Target = BareTarget & { path?: TreeStep[]; endpoint?: EndpointIdentity };
+export type BareTarget =
   | { kind: "all" }
   | ({ kind: "app" } & Application)
   | ({ kind: "endpoint"; remote: string; hostNames?: HostNames | null } & Application)
-  | { kind: "interface"; name: string };
+  | { kind: "interface"; name: string }
+  | { kind: "group"; group: RemoteGroup; application?: Application };
 
 export type ByteCounts = { received: string | null; sent: string | null };
 export type GeoStatus = "ready" | "missing" | "invalid";
@@ -21,6 +30,7 @@ export type Location =
 export type Destination = ByteCounts & {
   app: string | null;
   remote: string;
+  server: string;
   processNames: string[];
   hostNames: HostNames | null;
   location: Location | null;
@@ -50,13 +60,16 @@ export const directionLabel = { received: "Received", sent: "Sent" };
 
 export function readHistory(request: HistoryRequest) {
   const { target } = request;
-  if (target.kind === "app") {
-    return invoke<History>("read_history", { ...request, target: { kind: target.kind, app: target.app } });
+  let filter: object;
+  switch (target.kind) {
+    case "group": filter = { kind: target.kind, group: target.group,
+      application: target.application && { app: target.application.app } }; break;
+    case "endpoint": filter = { kind: target.kind, app: target.app, remote: target.remote }; break;
+    case "app": filter = { kind: target.kind, app: target.app }; break;
+    case "interface": filter = { kind: target.kind, name: target.name }; break;
+    case "all": filter = ALL; break;
   }
-  if (target.kind === "endpoint") {
-    return invoke<History>("read_history", { ...request, target: { kind: target.kind, app: target.app, remote: target.remote } });
-  }
-  return invoke<History>("read_history", request);
+  return invoke<History>("read_history", { ...request, target: filter });
 }
 
 export function readError(error: unknown): ReadError {
@@ -73,6 +86,8 @@ export function targetKey(target: Target) {
     case "app": return JSON.stringify([target.app]);
     case "endpoint": return JSON.stringify([target.app, target.remote]);
     case "interface": return JSON.stringify(["interface", target.name, null]);
+    case "group": return JSON.stringify([target.group.kind, target.group.value,
+      ...(target.application ? [target.application.app] : [])]);
   }
 }
 
@@ -96,36 +111,62 @@ export function rawEndpoint(remote: string) {
   return remote.endsWith(" UDP") ? remote : `${remote} TCP`;
 }
 
-export function targetName(target: Target) {
+const countries = new Intl.DisplayNames(undefined, { type: "region" });
+export const countryName = (code: string) => countries.of(code) ?? code;
+
+export function countryGroup(location: Location | null) {
+  if (!location || location.kind === "unresolved") return null;
+  return location.kind === "country" || location.kind === "city" ? location.code : "local";
+}
+
+export function groupName(group: RemoteGroup) {
+  if (group.kind === "country") {
+    return group.value === null ? "Unknown country" : group.value === "local" ? "Local network" : countryName(group.value);
+  }
+  return group.value ?? "Unknown domain";
+}
+
+export function domainName(row: Pick<Destination, "hostNames">) {
+  return row.hostNames?.names.length === 1 ? row.hostNames.names[0] : null;
+}
+
+export function groupMatches(row: Destination, group: RemoteGroup) {
+  switch (group.kind) {
+    case "domain": return domainName(row) === group.value;
+    case "rawIp": return domainName(row) === null && row.server === group.value;
+    case "server": return row.server === group.value;
+    case "country": return countryGroup(row.location) === group.value;
+  }
+}
+
+export function targetName(target: Target): string {
+  if (target.path) return target.path.map(({ label }) => label).join(" › ");
   switch (target.kind) {
-    case "all": return "All observed application traffic";
+    case "all": return "All connections";
     case "app": return appName(target);
     case "endpoint": return target.hostNames?.names.length === 1 ? target.hostNames.names[0] : rawEndpoint(target.remote);
     case "interface": return `Interface · ${target.name}`;
+    case "group": return target.application ? `${groupName(target.group)} › ${appName(target.application)}` : groupName(target.group);
   }
 }
 
 export function targetDetail(target: Target) {
   switch (target.kind) {
     case "app": return undefined;
-    case "endpoint": return target.hostNames?.names.length === 1 ? rawEndpoint(target.remote) : undefined;
+    case "endpoint": return target.path?.at(-1)?.label !== rawEndpoint(target.remote) ? rawEndpoint(target.remote) : undefined;
     default: return undefined;
   }
 }
 
-export function refreshTarget(target: Target, history?: History): Target {
-  if (!history || (target.kind !== "app" && target.kind !== "endpoint")) return target;
-  const rows = destinationsFor(history.destinations, target);
-  const appRows = target.kind === "app" ? rows : history.destinations.filter((row) => row.app === target.app);
-  const app = appRows.length ? applicationTarget(target.app, appRows, history.applications) : target;
-  return target.kind === "app" ? app :
-    { ...app, kind: "endpoint", remote: target.remote, hostNames: rows.length ? rows[0].hostNames : target.hostNames };
-}
-
 export function destinationsFor(destinations: Destination[], target: Target) {
-  if (target.kind === "interface") return [];
-  return destinations.filter((row) => target.kind === "all" ||
-    (target.app === row.app && (target.kind === "app" || target.remote === row.remote)));
+  switch (target.kind) {
+    case "all": return destinations;
+    case "interface": return [];
+    case "app": return destinations.filter((row) => row.app === target.app);
+    case "endpoint": return destinations.filter((row) => row.app === target.app && row.remote === target.remote);
+    case "group": return destinations.filter((row) =>
+      (!target.application || row.app === target.application.app) && groupMatches(row, target.group));
+  }
 }
 
 export function byApplication(destinations: Destination[]) {

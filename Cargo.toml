@@ -5,4 +5,4 @@ edition = "2021"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-rusqlite = "0.37"
+rusqlite = { version = "0.37", features = ["functions"] }

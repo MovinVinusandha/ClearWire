@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon, TrafficIcon } from "./AppTree";
 import {
-  appName, directionLabel, directions, exactBytes, rawEndpoint, sumBytes, volume, whole,
+  appName, countryName, directionLabel, directions, exactBytes, rawEndpoint, sumBytes, volume, whole,
   type AppLabels, type ByteCounts, type Destination, type GeoStatus, type Location,
 } from "./history";
 import anchorData from "./country-anchors.json";
@@ -11,8 +11,6 @@ import relief from "./atlas-relief.webp";
 import { centerMap, fitMap, moveMap, place, zoomMap, type Camera, type Coordinate, type Screen, type Size } from "./mapGeometry";
 
 const anchors: Partial<Record<string, number[]>> = anchorData;
-const countries = new Intl.DisplayNames(undefined, { type: "region" });
-const countryName = (code: string) => countries.of(code) ?? code;
 export const originKey = "traffic-monitor.device-location";
 
 export type MapGroup = Coordinate & { id: string; name: string; context: string; precision: "city" | "country"; rows: Destination[] };
@@ -21,11 +19,18 @@ export type MapTraffic = ReturnType<typeof groupDestinations>;
 
 export function groupDestinations(rows: Destination[]) {
   const plotted = new Map<string, MapGroup>();
+  const unplotted: Destination[] = [];
   for (const row of rows) {
     const location = row.location;
-    if (!location || (location.kind !== "city" && location.kind !== "country")) continue;
+    if (!location || (location.kind !== "city" && location.kind !== "country")) {
+      unplotted.push(row);
+      continue;
+    }
     const point = mapPoint(location);
-    if (!point) continue;
+    if (!point) {
+      unplotted.push(row);
+      continue;
+    }
     const { code } = location;
     // Group equal source estimates while preserving each endpoint identity.
     const id = location.kind === "city" ? JSON.stringify([code, location.name, point.latitude, point.longitude]) : code;
@@ -42,7 +47,7 @@ export function groupDestinations(rows: Destination[]) {
     const delta = volume(second.bytes) - volume(first.bytes);
     return delta ? (delta > 0n ? 1 : -1) : first.name.localeCompare(second.name);
   });
-  return groups;
+  return { groups, unplotted };
 }
 
 function mapPoint(location: Location): Coordinate | null {
@@ -192,8 +197,8 @@ function MapCounts({ bytes }: { bytes: ByteCounts }) {
   );
 }
 
-export function MapInspector({ groups, active, applications, status, hasOrigin, reveal, onSelect }: {
-  groups: MapTraffic; active: string; applications: AppLabels; status: GeoStatus | null;
+export function MapInspector({ groups, unplotted, active, applications, status, hasOrigin, reveal, onSelect }: {
+  groups: MapTraffic["groups"]; unplotted: Destination[]; active: string; applications: AppLabels; status: GeoStatus | null;
   hasOrigin: boolean; reveal: number; onSelect: (id: string) => void;
 }) {
   const inspection = useRef<HTMLElement>(null);
@@ -251,7 +256,13 @@ export function MapInspector({ groups, active, applications, status, hasOrigin, 
               ))}
             </ul>
           </>
-        ) : <p className="muted">No mapped destinations for this selection. Try a wider time range or select All observed application traffic.</p>}
+        ) : <p className="muted">No mapped destinations for this selection. Try a wider time range or select All connections.</p>}
+        {unplotted.length > 0 && (
+          <div className="map-totals" role="group" aria-label="Unplotted traffic">
+            <p className="muted">Unplotted traffic</p>
+            <MapCounts bytes={sumBytes(unplotted)} />
+          </div>
+        )}
       </section>
       <p className="map-attribution">Made with Natural Earth. IP Geolocation by DB-IP.</p>
     </div>
@@ -317,7 +328,7 @@ function placeLabels(pins: Projected[], origin: Screen | null, active: string, c
 }
 
 export function DestinationMap({ groups, active, origin, navigation, onSelect }: {
-  groups: MapTraffic; active: string; origin: Coordinate | null; navigation: Navigation | undefined;
+  groups: MapTraffic["groups"]; active: string; origin: Coordinate | null; navigation: Navigation | undefined;
   onSelect: (id: string) => void;
 }) {
   const surface = useRef<HTMLElement>(null);

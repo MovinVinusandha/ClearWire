@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fs::File,
     io::{self, BufRead, BufReader},
     net::IpAddr,
@@ -21,7 +22,7 @@ pub enum DatabaseStatus {
     Invalid,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Location {
     Country {
@@ -89,7 +90,18 @@ impl Countries {
     }
 }
 
+impl Location {
+    pub fn country_group(&self) -> Option<&str> {
+        match self {
+            Self::City { code, .. } | Self::Country { code } => Some(code),
+            Self::Private | Self::Loopback | Self::LinkLocal => Some("local"),
+            Self::Unresolved => None,
+        }
+    }
+}
+
 pub struct Databases {
+    locations: Mutex<HashMap<IpAddr, Location>>,
     countries: Option<Countries>,
     cities: Option<maxminddb::Reader<Vec<u8>>>,
     pub status: DatabaseStatus,
@@ -137,6 +149,7 @@ fn load_database(path: Option<&Path>) -> Databases {
         status = DatabaseStatus::Ready;
     }
     Databases {
+        locations: Mutex::default(),
         countries,
         cities,
         status,
@@ -173,7 +186,20 @@ pub fn locate(remote: &str, databases: &Databases) -> Location {
     let Some((address, _)) = endpoint_ip(remote) else {
         return Location::Unresolved;
     };
-    locate_ip(address, databases)
+    let address = address.to_canonical();
+    let mut cache = databases
+        .locations
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(location) = cache.get(&address) {
+        return location.clone();
+    }
+    let location = locate_ip(address, databases);
+    if cache.len() >= 16384 {
+        cache.clear();
+    }
+    cache.insert(address, location.clone());
+    location
 }
 
 pub fn locate_ip(address: IpAddr, databases: &Databases) -> Location {
@@ -243,6 +269,7 @@ mod tests {
         )
         .unwrap();
         let databases = Databases {
+            locations: Mutex::default(),
             countries: Some(data),
             cities: None,
             status: DatabaseStatus::Ready,

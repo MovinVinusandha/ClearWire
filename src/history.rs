@@ -6,6 +6,7 @@ use std::{
     net::SocketAddr,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -258,7 +259,10 @@ pub enum Selection<'a> {
     App(Option<&'a str>),
     Endpoint(Option<&'a str>, &'a str),
     Interface(&'a str),
+    Group(Option<Option<&'a str>>, &'a RemoteFilter),
 }
+
+pub type RemoteFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Destination {
@@ -361,9 +365,15 @@ impl AppColumns {
         Ok(Self { identity, endpoint })
     }
 
-    fn selection_filter(&self) -> String {
+    fn selection_filter(&self, grouped: bool) -> String {
         let Self { identity, endpoint } = self;
-        format!("(:filter = 0 OR ({identity}) IS :app) AND (:filter < 2 OR ({endpoint}) = :remote)")
+        let mut filter = format!(
+            "(:filter = 0 OR ({identity}) IS :app) AND (:filter < 2 OR ({endpoint}) = :remote)"
+        );
+        if grouped {
+            filter.push_str(&format!(" AND remote_in_group({endpoint})"));
+        }
+        filter
     }
 }
 
@@ -459,9 +469,9 @@ struct AppHistory {
     app_usage: Vec<AppSeries>,
 }
 
-fn usage_series(
+fn usage_series<'a>(
     samples: HashMap<(Option<String>, i64), Sums>,
-    destinations: &[Destination],
+    destinations: impl IntoIterator<Item = &'a Destination>,
 ) -> Result<Vec<AppSeries>> {
     let mut totals = HashMap::<&str, u128>::new();
     for row in destinations {
@@ -543,6 +553,8 @@ fn stream_app_history(
     let mut groups = AppGroups::default();
     let mut buckets = [None::<Sums>; 121];
     let mut by_app = HashMap::<_, Sums>::new();
+    let mut remote_matches = HashMap::new();
+    let split_apps = matches!(selection, Selection::All | Selection::Group(None, _));
     // App Usage aligns to Unix time. Speed retains its existing window-relative buckets.
     let anchor = if app_usage {
         range.from / bucket_seconds * bucket_seconds
@@ -559,13 +571,24 @@ fn stream_app_history(
             Selection::App(id) => app.as_deref() == id,
             Selection::Endpoint(id, address) => app.as_deref() == id && remote == address,
             Selection::Interface(_) => false,
+            Selection::Group(id, predicate) => {
+                id.is_none_or(|id| app.as_deref() == id)
+                    && match remote_matches.get(&remote) {
+                        Some(&matches) => matches,
+                        None => {
+                            let matches = predicate(&remote);
+                            remote_matches.insert(remote.clone(), matches);
+                            matches
+                        }
+                    }
+            }
         };
         if selected {
             let index = (time - anchor) / bucket_seconds;
             buckets[index as usize]
                 .get_or_insert_default()
                 .add(sample)?;
-            if app_usage && matches!(selection, Selection::All) {
+            if app_usage && split_apps {
                 by_app
                     .entry((app.clone(), anchor + index * bucket_seconds))
                     .or_default()
@@ -590,12 +613,20 @@ fn stream_app_history(
     };
     let app_usage = if app_usage {
         match selection {
-            Selection::All => usage_series(by_app, &destinations)?,
-            Selection::App(id) | Selection::Endpoint(id, _) => vec![AppSeries {
-                app: id.map(str::to_owned),
-                other: false,
-                buckets: make_buckets()?,
-            }],
+            Selection::All | Selection::Group(None, _) => usage_series(
+                by_app,
+                destinations.iter().filter(|row| match selection {
+                    Selection::Group(None, _) => remote_matches[&row.remote],
+                    _ => true,
+                }),
+            )?,
+            Selection::App(id) | Selection::Endpoint(id, _) | Selection::Group(Some(id), _) => {
+                vec![AppSeries {
+                    app: id.map(str::to_owned),
+                    other: false,
+                    buckets: make_buckets()?,
+                }]
+            }
             Selection::Interface(_) => Vec::new(),
         }
     } else {
@@ -649,12 +680,12 @@ fn calendar_buckets(
     app_filter: i64,
     app: Option<&str>,
     remote: Option<&str>,
-    columns: &AppColumns,
+    filter_sql: &str,
 ) -> Result<Vec<Bucket>> {
     let source = if interface.is_some() {
         "interface_usage WHERE interface = ?1".to_owned()
     } else {
-        format!("app_usage WHERE {}", columns.selection_filter())
+        format!("app_usage WHERE {filter_sql}")
     };
     let sql = intervals
         .iter()
@@ -767,11 +798,39 @@ pub fn browse_timeline(
         Selection::All => (None, 0, None, None),
         Selection::App(app) => (None, 1, app, None),
         Selection::Endpoint(app, remote) => (None, 2, app, Some(remote)),
+        Selection::Group(app, predicate) => {
+            let predicate = Arc::clone(predicate);
+            let cache = std::cell::RefCell::new(HashMap::new());
+            view.create_scalar_function(
+                "remote_in_group",
+                1,
+                rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+                move |ctx| {
+                    let remote = ctx.get_raw(0).as_str()?;
+                    if let Some(&matches) = cache.borrow().get(remote) {
+                        return Ok(matches);
+                    }
+                    let matches = predicate(remote);
+                    cache.borrow_mut().insert(remote.to_owned(), matches);
+                    Ok(matches)
+                },
+            )?;
+            (None, i64::from(app.is_some()), app.flatten(), None)
+        }
     };
+    let filter_sql = columns.selection_filter(matches!(selection, Selection::Group(..)));
     let calendar = if intervals.is_empty() {
         Vec::new()
     } else {
-        calendar_buckets(&view, intervals, interface, filter, app, remote, &columns)?
+        calendar_buckets(
+            &view,
+            intervals,
+            interface,
+            filter,
+            app,
+            remote,
+            &filter_sql,
+        )?
     };
     let full_history =
         bounds.is_some_and(|bounds| range.from <= bounds.from && range.to >= bounds.to);
@@ -818,9 +877,8 @@ pub fn browse_timeline(
         statement = view.prepare(&format!(
             "SELECT :from + (sampled_at - :from) / :seconds * :seconds AS bucket, SUM(received), SUM(sent)
              FROM app_usage
-             WHERE sampled_at >= :from AND sampled_at < :to AND {}
-             GROUP BY bucket ORDER BY bucket",
-            columns.selection_filter()
+             WHERE sampled_at >= :from AND sampled_at < :to AND {filter_sql}
+             GROUP BY bucket ORDER BY bucket"
         ))?;
         (
             statement.query(named_params! {
@@ -1058,6 +1116,37 @@ mod tests {
                 }
             );
             assert_eq!(sum(slots), (9, 41));
+            let udp: RemoteFilter = Arc::new(|remote| remote.ends_with(" UDP"));
+            let grouped = Selection::Group(Some(Some("exe:/opt/alpha")), &udp);
+            for app_usage_span in [None, Some(300)] {
+                let scoped =
+                    browse_timeline(&path, Some(range), grouped, &[range], app_usage_span)?;
+                assert_eq!(sum(&scoped.buckets), (47, 21));
+                assert_eq!(sum(&scoped.calendar), (47, 21));
+                if app_usage_span.is_some() {
+                    assert_eq!(sum(&scoped.app_usage[0].buckets), (47, 21));
+                }
+                assert_eq!(scoped.destinations.len(), snapshot.destinations.len());
+            }
+
+            let tcp: RemoteFilter = Arc::new(|remote| !remote.ends_with(" UDP"));
+            let unattributed_scope = browse_timeline(
+                &path,
+                Some(range),
+                Selection::Group(Some(None), &tcp),
+                &[range],
+                Some(300),
+            )?;
+            for buckets in [&unattributed_scope.buckets, &unattributed_scope.calendar] {
+                assert_eq!(
+                    buckets[0].bytes,
+                    Bytes {
+                        received: Some(17),
+                        sent: None
+                    }
+                );
+            }
+
             let mut out = Vec::new();
             write_history(&path, 11, 17, None, &mut out)?;
             assert!(

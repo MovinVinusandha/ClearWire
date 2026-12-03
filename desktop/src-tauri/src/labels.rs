@@ -6,6 +6,7 @@ use std::{
     net::{IpAddr, SocketAddr, SocketAddrV6},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -24,7 +25,7 @@ pub struct AppLabel {
 
 #[derive(Clone, Serialize)]
 pub struct HostNames {
-    names: Vec<String>,
+    pub names: Vec<String>,
     source: &'static str,
 }
 
@@ -360,7 +361,6 @@ fn render_icon(theme: Option<&gtk::IconTheme>, icon: &gio::Icon) -> Option<Strin
 pub struct Labels {
     desktops: Option<Launchers>,
     apps: HashMap<String, AppLabel>,
-    hosts: HashMap<ScopedIp, HostNames>,
     launchers_changed: Rc<Cell<bool>>,
     icons_changed: Rc<Cell<bool>>,
     _monitor: gio::AppInfoMonitor,
@@ -385,7 +385,6 @@ impl Labels {
         Self {
             desktops: None,
             apps: HashMap::new(),
-            hosts: hosts(&fs::read_to_string(HOSTS_PATH).unwrap_or_default()),
             launchers_changed,
             icons_changed,
             _monitor: monitor,
@@ -449,9 +448,20 @@ impl Labels {
             })
             .clone()
     }
+}
 
-    pub fn destination(&self, remote: &str) -> Option<HostNames> {
-        self.hosts.get(&endpoint_ip(remote)?).cloned()
+pub fn destination(remote: &str) -> Option<&'static HostNames> {
+    static HOSTS: OnceLock<HashMap<ScopedIp, HostNames>> = OnceLock::new();
+    HOSTS
+        .get_or_init(|| hosts(&fs::read_to_string(HOSTS_PATH).unwrap_or_default()))
+        .get(&endpoint_ip(remote)?)
+}
+
+pub fn server(remote: &str) -> String {
+    match endpoint_ip(remote) {
+        Some((ip, 0)) => ip.to_string(),
+        Some((ip, scope)) => format!("{ip}%{scope}"),
+        None => remote.to_owned(),
     }
 }
 
