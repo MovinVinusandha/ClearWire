@@ -10,6 +10,7 @@ use tauri::Manager;
 mod geolocation;
 mod labels;
 mod map_input;
+mod owner;
 mod recording;
 mod storage;
 
@@ -339,6 +340,7 @@ fn main() {
         .manage(Mutex::new(recording::Recording::default()))
         .invoke_handler(tauri::generate_handler![
             read_history,
+            owner::inspect_owner,
             open_settings,
             locate_device,
             map_input::set_map_bounds,

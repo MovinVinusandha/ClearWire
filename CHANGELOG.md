@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect live socket and process candidates for an Unattributed endpoint from Summary. The result distinguishes separate connections, shared sockets, and unavailable owners, and includes a systemd service when local evidence identifies one. Recorded attribution and totals stay intact.
+
 - Improve Linux application icons for launchers with arguments, launchers that agree on a shared icon, and verified Flatpak and Snap deployments. Refresh cached icons and misses as installation metadata changes. Recognize supported browser launchers that hand off to a separate traffic-owning executable.
 
 - Keep the App Usage grid, bars, and time axis aligned as the center pane resizes. The plot stays in place while inspecting different buckets, and its vertical scale follows the tallest visible bar.

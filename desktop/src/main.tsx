@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WindowClose } from "./WindowClose";
+import { OwnerInspection } from "./OwnerInspection";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
@@ -305,6 +306,9 @@ function Summary({ history, totals, selection, onSelect, onWindowError }: {
             ))}
           </dl>
         </section>
+        {("app" in selection && selection.app === null) && (
+          <OwnerInspection key={targetKey(selection)} endpoint={selection.kind === "endpoint" ? selection.remote : undefined} />
+        )}
         <details className="active-period" open>
           <summary className="section-disclosure"><Icon name="right" />Active Period <span className="muted">UTC</span></summary>
           {period ? (

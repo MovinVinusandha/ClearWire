@@ -26,10 +26,10 @@ const INET_DIAG_MSG_LEN: usize = 72;
 const BYTES_RECEIVED_OFFSET: usize = 128;
 const BYTES_SENT_OFFSET: usize = 200;
 
-struct Socket {
-    inode: u32,
-    local: SocketAddr,
-    remote: SocketAddr,
+pub(crate) struct Socket {
+    pub inode: u32,
+    pub local: SocketAddr,
+    pub remote: SocketAddr,
     received: Option<u64>,
     sent: Option<u64>,
 }
@@ -108,7 +108,11 @@ fn read_socket(message: &[u8]) -> io::Result<(u64, Socket)> {
     Ok((cookie, socket))
 }
 
-fn dump(family: u8, sockets: &mut BTreeMap<u64, Socket>) -> io::Result<()> {
+pub(crate) fn dump(
+    family: u8,
+    transport: Transport,
+    sockets: &mut BTreeMap<u64, Socket>,
+) -> io::Result<()> {
     // Use one request per descriptor so replies cannot overlap between samples.
     // SAFETY: socket takes scalar arguments. A successful call returns a fresh fd.
     let fd = unsafe {
@@ -133,9 +137,18 @@ fn dump(family: u8, sockets: &mut BTreeMap<u64, Socket>) -> io::Result<()> {
     let flags = (libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16;
     request[6..8].copy_from_slice(&flags.to_ne_bytes());
     request[16] = family;
-    request[17] = libc::IPPROTO_TCP as u8;
-    request[18] = 1 << (INET_DIAG_INFO - 1);
-    request[20..24].copy_from_slice(&TCP_STATES.to_ne_bytes());
+    let states = match transport {
+        Transport::Tcp => {
+            request[17] = libc::IPPROTO_TCP as u8;
+            request[18] = 1 << (INET_DIAG_INFO - 1);
+            TCP_STATES
+        }
+        Transport::Udp => {
+            request[17] = libc::IPPROTO_UDP as u8;
+            u32::MAX
+        }
+    };
+    request[20..24].copy_from_slice(&states.to_ne_bytes());
     // SAFETY: the pointers and lengths refer to initialized buffers valid through the call.
     let sent = unsafe {
         libc::sendto(
@@ -237,16 +250,7 @@ fn find_owners(proc: &Path, owners: &mut HashMap<u32, Option<Owner>>) -> io::Res
         };
         let mut identity = None;
         for fd in descriptors.flatten() {
-            let Ok(target) = fs::read_link(fd.path()) else {
-                continue;
-            };
-            let Some(inode) = target.to_str().and_then(|target| {
-                target
-                    .strip_prefix("socket:[")?
-                    .strip_suffix(']')?
-                    .parse::<u32>()
-                    .ok()
-            }) else {
+            let Ok(Some(inode)) = Process::socket_inode(&fd.path()) else {
                 continue;
             };
             let Some(owner) = owners.get_mut(&inode) else {
@@ -280,7 +284,7 @@ fn bytes(value: Option<u64>) -> String {
 fn snapshot() -> io::Result<BTreeMap<u64, Socket>> {
     let mut sockets = BTreeMap::new();
     for (family, label) in [(libc::AF_INET, "IPv4"), (libc::AF_INET6, "IPv6")] {
-        dump(family as u8, &mut sockets).map_err(|error| {
+        dump(family as u8, Transport::Tcp, &mut sockets).map_err(|error| {
             io::Error::new(
                 error.kind(),
                 format!("{label} TCP counters unavailable via Linux NETLINK_SOCK_DIAG: {error}"),

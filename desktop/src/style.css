@@ -1092,3 +1092,35 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .usage-counts { display: flex; flex-wrap: wrap; gap: 1px 10px; }
 .usage-counts > div { display: flex; flex-wrap: wrap; gap: 0 4px; }
 .usage-counts dt { color: var(--muted); }
+
+
+.owner-inspection {
+  display: grid;
+  gap: 4px;
+  padding-block: 4px;
+}
+.inspect-owner {
+  justify-self: start;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  font-weight: 600;
+}
+.inspect-owner:hover { background: var(--hover); }
+.inspect-owner[aria-disabled="true"] { color: var(--muted); }
+.owner-status { font-weight: 650; }
+.owner-status:empty { margin: 0; }
+.owner-inspection p { overflow-wrap: anywhere; }
+.owner-connections, .owner-connections ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.owner-connections > li {
+  border-top: 1px solid var(--line);
+  padding-block: 5px;
+}
+.owner-address bdi { font-family: ui-monospace, monospace; }

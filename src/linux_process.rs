@@ -18,6 +18,21 @@ impl Process {
         Path::new("/proc/self/fd").join(self.0.as_raw_fd().to_string())
     }
 
+    pub(crate) fn socket_inode(descriptor: &Path) -> io::Result<Option<u32>> {
+        let target = fs::read_link(descriptor)?;
+        Ok(target.to_str().and_then(|target| {
+            target
+                .strip_prefix("socket:[")?
+                .strip_suffix(']')?
+                .parse()
+                .ok()
+        }))
+    }
+
+    pub(crate) fn cgroup(&self) -> io::Result<String> {
+        fs::read_to_string(self.path().join("cgroup"))
+    }
+
     pub(crate) fn name(&self) -> io::Result<String> {
         let comm = fs::read(self.path().join("comm"))?;
         Ok(process_name(comm.strip_suffix(b"\n").unwrap_or(&comm)))

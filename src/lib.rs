@@ -7,3 +7,6 @@ pub mod linux_apps;
 mod linux_flows;
 #[cfg(target_os = "linux")]
 mod linux_process;
+
+#[cfg(target_os = "linux")]
+pub mod linux_owner;

@@ -117,6 +117,18 @@ Traffic from a verified executable path stays grouped across process restarts. S
 
 Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` is the primary endpoint label. Ambiguous or missing matches use the raw endpoint. Local aliases describe the address and carry no evidence of a domain the application requested. Launcher and icon metadata refresh after desktop entries, the GTK icon theme, or a referenced icon file change. Restart the desktop to pick up changes to hosts-file names. Labels work offline without DNS or packet-content requests.
 
+#### Inspect an unattributed endpoint
+
+Expand **Unattributed** and select a specific endpoint in the tree. Choose **Inspect owner** in Summary to take a fresh local snapshot. The result includes the inspection time, transport, address family, numeric endpoints and IPv6 scope where available, plus process names and PIDs when Linux exposes them. A systemd service appears with its exact name and system or user manager when the process’s cgroup identifies it. Desktop scopes and user slices do not produce service labels.
+
+- **Live candidates** are sockets that currently match the recorded remote endpoint and protocol. The database saves no socket identifier for these records, so even one candidate cannot establish historical ownership. Separate sockets get separate entries. **Shared socket** means multiple visible processes hold the same socket.
+- **No matching connection currently visible** means the lookup returned no matching socket from the current network namespace. If a socket is visible and its owner cannot be read, it shows **Owner unavailable**. Permission restrictions and unsupported transports are reported when detected.
+- **Current owner** would require a socket identifier saved at collection time and verified against the same live socket and process. Existing recordings support **Live candidates** only.
+
+The lookup uses the desktop user’s current permissions and leaves recorded bytes and graph playback intact. It covers visible TCP sockets and UDP sockets with a connected peer. An unconnected UDP socket can send to a destination without retaining that peer, so it cannot be matched by this inspection.
+
+After building the CLI and production desktop, run `python3 scripts/verify-owner-inspection.py` on Linux with X11 and WebKitWebDriver. The script creates a disposable recording and loopback-only sockets, then checks Summary and CLI totals before and after inspection. It saves compact review screenshots under `target/owner-inspection-review/`.
+
 #### Browse calendar usage and bandwidth
 
 The usage chart at the bottom of the sidebar shows the selected application's, endpoint's, or interface's recorded bytes for the full calendar period. The pink Sent and blue Received columns share one linear byte scale. The totals use decimal B, KB, MB, and GB. All observed application traffic is its own selection.
