@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the divider below sidebar Search and suppress the browser context menu in desktop windows.
+
 - Move grouping beside Settings and open its menu below the icon. Soften the range navigator outline and use the system time zone in desktop displays. Summary uses decimal byte units, roomier totals, and aligned executable paths.
 
 - Navigate a detail interval with two handles, a draggable band, plot brushing, or calendar columns. The sidebar keeps parent-period totals, Summary follows the selected traffic in the detail interval, and Top Applications ranks global detail traffic.

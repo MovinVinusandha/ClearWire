@@ -593,6 +593,7 @@ function App() {
 }
 
 syncAppearance();
+document.addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
 // WebKit can move focus into a pointer-opened popover without updating :focus-visible.
 document.addEventListener("keydown", (event) => {
   if (event.key === "Tab") document.documentElement.dataset.input = "keyboard";

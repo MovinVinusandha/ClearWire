@@ -534,6 +534,10 @@ Moved Group by to the sidebar toolbar beside Settings. Matched the navigator out
 
 The locked production Tauri build, TypeScript, calendar tests, and diff checks passed. The WebKit/X11 range fixture passed with Asia/Tokyo, including local midnight and the exact detail bounds. A synthetic Asia/Colombo run verified the GMT+5:30 display, 3.2 KB sent and 1.25 MB received, navigator border color, and label and path alignment within one pixel. The older grouping fixture was updated for the toolbar menu and still needs its exact-range setup migrated. Next, verify the menu placement and focus on Wayland.
 
+## 2026-12-04 · Native desktop interaction polish
+
+Removed the divider below sidebar Search and suppressed the default WebKit context menu in the main and Settings windows. The locked production build and diff checks passed. Production WebKit/X11 measured zero divider width and verified that trusted right-clicks on Search and a Settings heading were canceled. Next, repeat the context-menu check on Wayland.
+
 ## 2026-12-04 · Group by menu placement
 
 Anchored the popup beneath its toolbar button and kept it inside the left window edge when space is tight. The locked production build and diff checks passed. WebKit/X11 measured a 4 px gap and aligned right edges at 1360 px and 700 px window widths. Next, verify the clamped placement with the Map toolbar open at minimum width.
