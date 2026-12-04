@@ -145,6 +145,7 @@ struct History {
     geolocation: Option<geolocation::DatabaseStatus>,
     interfaces: Vec<String>,
     interface_totals: Option<ByteCounts>,
+    parent_interfaces: HashMap<String, ByteCounts>,
     bucket_seconds: i64,
     buckets: Vec<Bucket>,
     calendar: Vec<Bucket>,
@@ -174,6 +175,7 @@ async fn read_history(
     target: Target,
     calendar: Option<Vec<Period>>,
     app_usage_span: Option<i64>,
+    parent_scope: Option<bool>,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = app.path().app_data_dir().ok();
@@ -185,6 +187,7 @@ async fn read_history(
             calendar.unwrap_or_default(),
             app_usage_span,
             database,
+            parent_scope.unwrap_or(false),
         )?;
         let (send, receive) = mpsc::sync_channel(1);
         app.run_on_main_thread(move || {
@@ -217,6 +220,7 @@ fn read(
     calendar: Vec<Period>,
     app_usage_span: Option<i64>,
     database: std::sync::Arc<geolocation::Databases>,
+    parent_scope: bool,
 ) -> Result<History, ReadError> {
     let path = match path {
         Some(path) => path,
@@ -262,8 +266,11 @@ fn read(
         .map(|period| Range::new(period.from, period.to))
         .collect::<Result<Vec<_>, _>>()
         .map_err(ReadError::from_error)?;
-    let snapshot = history::browse_timeline(&path, period, selection, &calendar, app_usage_span)
-        .map_err(ReadError::from_error)?;
+    let snapshot = match period {
+        Some(range) if parent_scope => history::browse_parent(&path, range, &calendar),
+        _ => history::browse_timeline(&path, period, selection, &calendar, app_usage_span),
+    }
+    .map_err(ReadError::from_error)?;
     const MAX_UTC: i64 = 253_402_300_799; // 9999-12-31 23:59:59 UTC
     if [snapshot.bounds, snapshot.period]
         .into_iter()
@@ -280,6 +287,11 @@ fn read(
         period: snapshot.period.map(Period::from),
         interfaces: snapshot.interfaces,
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
+        parent_interfaces: snapshot
+            .parent_interfaces
+            .into_iter()
+            .map(|(name, bytes)| (name, bytes.into()))
+            .collect(),
         applications: HashMap::new(),
         geolocation: Some(database.status),
         destinations: snapshot

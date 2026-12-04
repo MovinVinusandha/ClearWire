@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Navigate a detail interval with two handles, a draggable band, plot brushing, or calendar columns. The sidebar keeps parent-period totals, Summary follows the selected traffic in the detail interval, and Top Applications ranks global detail traffic.
+
 - Show country flags in the Country tree and Summary.
 
 - Show live owner candidates automatically for selected Unattributed endpoints.
@@ -18,7 +20,7 @@
 
 - Inspect live socket and process candidates for an Unattributed endpoint from Summary. The result distinguishes separate connections, shared sockets, and unavailable owners, and includes a systemd service when local evidence identifies one. Recorded attribution and totals stay intact.
 
-- Browse **All connections** by Application, Domain, Server IP, or Country from the sidebar. Each branch filters the timeline views and calendar to the same recorded traffic. The sidebar remembers the grouping, shows exact directions on inspection, and keeps Interfaces in a separate section. Map also shows unplotted totals for the selected scope.
+- Browse **All connections** by Application, Domain, Server IP, or Country from the sidebar. Each branch filters the timeline views and Summary to the same recorded traffic. The sidebar remembers the grouping, shows exact directions on inspection, and keeps Interfaces in a separate section. Map also shows unplotted totals for the selected scope.
 
 - Improve Linux application icons for launchers with arguments, launchers that agree on a shared icon, and verified Flatpak and Snap deployments. Refresh cached icons and misses as installation metadata changes. Recognize supported browser launchers that hand off to a separate traffic-owning executable.
 

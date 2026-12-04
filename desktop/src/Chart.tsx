@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Icon } from "./AppTree";
 import { axisTime, dateTime, decimal, directionLabel, directions, exactBytes, formatRate, type Bucket, type Period } from "./history";
 
@@ -7,8 +7,48 @@ export type ChartMode = "area" | "stacked";
 type Slot = { from: number; to: number; bucket?: Bucket };
 export type GraphPlayback = { paused: boolean; disabled: boolean; onToggle: () => void };
 type Props = {
-  period: Period; seconds: number; buckets: Bucket[]; playback: GraphPlayback; onZoom: (period: Period) => void;
+  period: Period; seconds: number; buckets: Bucket[]; playback: GraphPlayback; onZoom: (period: Period, frame: Period) => void;
 };
+
+export function useGraphBrush(period: Period, onZoom: (period: Period, frame: Period) => void) {
+  const active = useRef<{ x: number; left: number; width: number; period: Period }>(null);
+  const [brush, setBrush] = useState<Period>();
+
+  function selection(x: number): Period | undefined {
+    const start = active.current;
+    if (!start || Math.abs(x - start.x) < 4) return;
+    const { from, to } = start.period;
+    const time = (position: number) => Math.max(from, Math.min(to,
+      from + Math.round((position - start.left) / start.width * (to - from))));
+    const a = time(start.x);
+    const b = time(x);
+    if (a !== b) return { from: Math.min(a, b), to: Math.max(a, b) };
+  }
+
+  function cancel() {
+    active.current = null;
+    setBrush(undefined);
+  }
+
+  return {
+    brush,
+    start(event: PointerEvent<HTMLDivElement>) {
+      if (event.button !== 0 || active.current) return;
+      const { left, width } = event.currentTarget.getBoundingClientRect();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      active.current = { x: event.clientX, left, width, period };
+    },
+    move: (event: PointerEvent<HTMLDivElement>) => setBrush(selection(event.clientX)),
+    finish(event: PointerEvent<HTMLDivElement>) {
+      const next = selection(event.clientX);
+      const frame = active.current?.period;
+      cancel();
+      if (next && frame) onZoom(next, frame);
+      return Boolean(next);
+    },
+    cancel,
+  };
+}
 
 export function GraphPlaybackButton({ paused, disabled, onToggle }: GraphPlayback) {
   const label = paused ? "Play graph" : "Pause graph";
@@ -133,7 +173,8 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
   const [inspected, setInspected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [hovered, setHovered] = useState<{ index: number; x: number; y: number } | null>(null);
-  const [drag, setDrag] = useState<{ start: number; anchor: Period; end: number } | null>(null);
+  const gesture = useGraphBrush(period, onZoom);
+  const { brush } = gesture;
   const duration = period.to - period.from;
   const slots = useMemo(() => getSlots(period, seconds, buckets), [period, seconds, buckets]);
   const { paths, peakIndex, scale, unit } = useMemo(() => {
@@ -175,7 +216,6 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
     return clampIndex(Math.floor(elapsed / seconds));
   }
 
-  const dragSlot = drag ? slots[clampIndex(drag.end)] : null;
   const guideStyle = (from: number, to: number): CSSProperties => ({
     left: percent((from - period.from) / duration), width: percent((to - from) / duration),
   });
@@ -209,33 +249,21 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
             inspect(index + (event.key === "ArrowLeft" ? -1 : 1));
           }} data-from={period.from} data-to={period.to}
           onPointerLeave={() => setHovered(null)}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            const point = pointerIndex(event);
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ start: point, anchor: slots[point], end: point });
-          }}
+          onPointerDown={gesture.start}
           onPointerMove={(event) => {
             const point = pointerIndex(event);
             const bounds = event.currentTarget.getBoundingClientRect();
             setHovered({ index: point, x: (event.clientX - bounds.left) / bounds.width,
               y: (event.clientY - bounds.top) / bounds.height });
-            if (drag) setDrag({ ...drag, end: point });
+            gesture.move(event);
           }}
           onPointerUp={(event) => {
             if (event.button !== 0) return;
-            const end = pointerIndex(event);
-            setInspected(slots[end].from);
-            setDrag(null);
-            if (drag && drag.start !== end) {
-              setHovered(null);
-              onZoom({
-                from: Math.min(drag.anchor.from, slots[end].from),
-                to: Math.max(drag.anchor.to, slots[end].to),
-              });
-            }
+            if (gesture.finish(event)) setHovered(null);
+            else setInspected(slots[pointerIndex(event)].from);
           }}
-          onPointerCancel={() => { setDrag(null); setHovered(null); }}>
+          onLostPointerCapture={gesture.cancel}
+          onPointerCancel={() => { gesture.cancel(); setHovered(null); }}>
           <div className="chart-grid">
             {[0, 1, 2, 3, 4].map((line) => <span key={line} />)}
             {ticks.slice(1, -1).map((point) => (
@@ -271,9 +299,9 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
               </svg>
             )}
           </div>
-          {(hovered || drag) && mode === "stacked" &&
+          {(hovered || brush) && mode === "stacked" &&
             <div className="chart-cursor" style={guideStyle(current.from, current.to)} />}
-          {hovered && mode === "area" && !drag && (
+          {hovered && mode === "area" && !brush && (
             <div className="area-hover" style={{ left: percent(((current.from + current.to) / 2 - period.from) / duration) }}>
               {directions.map((key) => {
                 const value = slotRate(current, key);
@@ -283,11 +311,10 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
               })}
             </div>
           )}
-          {drag && dragSlot && <div className="chart-brush" style={guideStyle(
-            Math.max(period.from, Math.min(drag.anchor.from, dragSlot.from)),
-            Math.min(period.to, Math.max(drag.anchor.to, dragSlot.to)),
+          {brush && <div className="chart-brush" style={guideStyle(
+            Math.max(period.from, brush.from), Math.min(period.to, brush.to),
           )} />}
-          {hovered && !drag && (
+          {hovered && !brush && (
             <div className="bucket-tooltip" title={`[${current.from}, ${current.to})`} style={{
               left: `clamp(6px, calc(${percent(hovered.x)} + 12px), calc(100% - min(234px, 100% - 12px) - 6px))`,
               top: `clamp(6px, calc(${percent(hovered.y)} + 12px), calc(100% - ${bucket ? 112 : 58}px))`,

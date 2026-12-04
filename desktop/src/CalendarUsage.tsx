@@ -20,7 +20,7 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
   const [roving, setRoving] = useState<number>();
   const [hovered, setHovered] = useState<number>();
   const [focused, setFocused] = useState<number>();
-  const selected = columns.find((column) => samePeriod(detail, column));
+  const selected = columns.find((column) => samePeriod(detail, { from: column.from, to: Math.min(column.to, Math.max(now, columns[0].from + 1)) }));
   const focusStop = columns.some((column) => column.from === roving) ? roving
     : selected?.from ?? columns.find((column) => column.from <= now && now < column.to)?.from ?? columns[0].from;
   const inspected = columns.find((column) => column.from === (hovered ?? focused));

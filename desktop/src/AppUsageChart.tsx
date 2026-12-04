@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Icon, TrafficIcon } from "./AppTree";
-import { GraphPlaybackButton, type GraphPlayback } from "./Chart";
+import { GraphPlaybackButton, useGraphBrush, type GraphPlayback } from "./Chart";
 import {
   appName, applicationTarget, axisTime, byApplication, decimal, exactBytes, periodLabel, usageBytes,
   sumBytes, targetKey, volume, whole, type AppSeries, type Bucket, type ByteCounts, type History, type Period, type Target,
@@ -82,7 +82,7 @@ type InspectionPoint = { stamp: number; key?: string; pointerY?: number };
 
 type Props = {
   period: Period; seconds: number; series: AppSeries[]; catalog?: History; selection: Target;
-  colors: Map<string, number>; live: boolean; pending: boolean; playback: GraphPlayback; onZoom: (period: Period) => void;
+  colors: Map<string, number>; live: boolean; pending: boolean; playback: GraphPlayback; onZoom: (period: Period, frame: Period) => void;
 };
 
 export function AppUsageChart({ period, seconds, series, catalog, selection, colors, live, pending, playback, onZoom }: Props) {
@@ -91,7 +91,8 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
   const tooltip = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<InspectionPoint>();
   const [pinned, setPinned] = useState<InspectionPoint>();
-  const [drag, setDrag] = useState<{ stamp: number; anchor: Period; end: Period; x: number }>();
+  const gesture = useGraphBrush(period, onZoom);
+  const { brush } = gesture;
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
@@ -174,7 +175,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
   const popupRight = current && x(current.to);
   const popupTop = popupLayer?.upper ?? current?.layers.at(-1)?.upper ?? 0;
   const popupY = popupTop > 0 ? y(popupTop) : popup?.pointerY ?? .5;
-  const showPopup = Boolean(popup && current && popupBytes && !drag);
+  const showPopup = Boolean(popup && current && popupBytes && !brush);
 
   useLayoutEffect(() => {
     const surface = plot.current;
@@ -283,29 +284,22 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
           }}
           data-from={period.from} data-to={period.to}
           onPointerLeave={() => setHovered(undefined)}
-          onPointerDown={(event) => {
-            const { slot } = point(event);
-            if (!slot || event.button !== 0) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ stamp: slot.stamp, anchor: slot, end: slot, x: event.clientX });
-          }}
+          onPointerDown={gesture.start}
           onPointerMove={(event) => {
             const { slot, pointerY } = point(event);
-            if (!slot) return;
-            setHovered({ stamp: slot.stamp, pointerY });
-            if (drag) setDrag({ ...drag, end: slot });
+            if (slot) setHovered({ stamp: slot.stamp, pointerY });
+            gesture.move(event);
           }}
           onPointerUp={(event) => {
-            const { slot, layer, pointerY } = point(event);
-            setDrag(undefined);
-            if (!slot || event.button !== 0) return;
-            if (drag && drag.stamp !== slot.stamp && Math.abs(event.clientX - drag.x) >= 4) {
+            if (event.button !== 0) return;
+            if (gesture.finish(event)) {
               setHovered(undefined);
               setPinned(undefined);
               setInspected(undefined);
-              onZoom({ from: Math.min(drag.anchor.from, slot.from), to: Math.max(drag.anchor.to, slot.to) });
               return;
             }
+            const { slot, layer, pointerY } = point(event);
+            if (!slot) return;
             setInspected(slot.stamp);
             if (event.pointerType === "mouse") setHovered({ stamp: slot.stamp, pointerY });
             const key = layer && entries[layer.index].key;
@@ -313,7 +307,8 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
             setAnnouncement(layer ? `${entries[layer.index].label}. ${periodLabel(slot)}. ${describe(layer.bytes)}`
               : slot.layers.length ? `${periodLabel(slot)}. ${describe(slot.total)}` : "No recorded samples.");
           }}
-          onPointerCancel={() => { setDrag(undefined); setHovered(undefined); }}>
+          onLostPointerCapture={gesture.cancel}
+          onPointerCancel={() => { gesture.cancel(); setHovered(undefined); }}>
           <div className="chart-grid">
             {levels.map((level) => <span key={level} />)}
             {ticks.slice(1, -1).map((tick) => <i key={tick} style={{ left: percent(x(tick)) }} />)}
@@ -329,7 +324,7 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
                     strokeWidth=".65" vectorEffect="non-scaling-stroke" />
                 </g>
               ))}
-              {highlight && current && !drag && (
+              {highlight && current && !brush && (
                 <rect className="usage-segment-highlight"
                   x={100 * x(current.from)} width={100 * (x(current.to) - x(current.from))}
                   y={100 * y(highlight.upper)} height={100 * (y(highlight.lower) - y(highlight.upper))}
@@ -337,11 +332,10 @@ export function AppUsageChart({ period, seconds, series, catalog, selection, col
               )}
             </svg>
           </div>
-          {current && (popup || inspected !== undefined) && !drag && !highlight &&
+          {current && (popup || inspected !== undefined) && !brush && !highlight &&
             <div className="chart-cursor usage-cursor" style={guide(current.from, current.to)} />}
-          {drag && <div className="chart-brush usage-cursor" style={guide(
-            Math.max(period.from, Math.min(drag.anchor.from, drag.end.from)),
-            Math.min(period.to, Math.max(drag.anchor.to, drag.end.to)),
+          {brush && <div className="chart-brush usage-cursor" style={guide(
+            Math.max(period.from, brush.from), Math.min(period.to, brush.to),
           )} />}
           {showPopup && current && popupBytes && (
             <div className="bucket-tooltip usage-tooltip" ref={tooltip} data-pinned={Boolean(pinned)} title={`[${current.from}, ${current.to})`}>

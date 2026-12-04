@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  exactBytes, targetKey, usageBytes, volume, type AppLabels, type Destination, type Target,
+  exactBytes, targetKey, usageBytes, volume, type AppLabels, type ByteCounts, type Destination, type Target,
 } from "./history";
 import { connectionTree, groupings, visibleConnections, type ConnectionNode, type Grouping } from "./connectionTree";
 
@@ -9,6 +9,7 @@ type Props = {
   destinations: Destination[];
   applications: AppLabels;
   interfaces: string[];
+  interfaceTotals: Record<string, ByteCounts>;
   selection: Target;
   grouping: Grouping;
   onGrouping: (value: Grouping) => void;
@@ -22,7 +23,7 @@ type Props = {
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, selection, grouping, onGrouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, interfaceTotals, selection, grouping, onGrouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focused, setFocused] = useState<{ grouping: Grouping; target?: Target }>();
@@ -48,7 +49,8 @@ export function AppTree({ destinations, applications, interfaces, selection, gro
     if (isOpen("interfaces")) {
       for (const name of names) {
         const target: Target = { kind: "interface", name };
-        nodes.push({ target, key: targetKey(target), parent: "interfaces", level: 2, children: false, label: name, icon: "adapter" });
+        nodes.push({ target, key: targetKey(target), parent: "interfaces", level: 2, children: false, label: name, icon: "adapter",
+          bytes: Object.hasOwn(interfaceTotals, name) ? interfaceTotals[name] : undefined });
       }
     }
   }

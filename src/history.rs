@@ -292,6 +292,7 @@ pub struct Snapshot {
     pub destinations: Vec<Destination>,
     pub interfaces: Vec<String>,
     pub interface_totals: Option<Bytes>,
+    pub parent_interfaces: BTreeMap<String, Bytes>,
     pub calendar: Vec<Bucket>,
     pub app_usage: Vec<AppSeries>,
     pub bucket_seconds: i64,
@@ -783,6 +784,21 @@ pub fn browse_timeline(
     intervals: &[Range],
     app_usage_span: Option<i64>,
 ) -> Result<Snapshot> {
+    browse_snapshot(path, period, selection, intervals, app_usage_span, false)
+}
+
+pub fn browse_parent(path: &Path, period: Range, intervals: &[Range]) -> Result<Snapshot> {
+    browse_snapshot(path, Some(period), Selection::All, intervals, None, true)
+}
+
+fn browse_snapshot(
+    path: &Path,
+    period: Option<Range>,
+    selection: Selection<'_>,
+    intervals: &[Range],
+    app_usage_span: Option<i64>,
+    include_parent_interfaces: bool,
+) -> Result<Snapshot> {
     if intervals.len() > 31 || intervals.windows(2).any(|pair| pair[0].to != pair[1].from) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -826,12 +842,21 @@ pub fn browse_timeline(
             destinations: Vec::new(),
             interfaces,
             interface_totals: None,
+            parent_interfaces: BTreeMap::new(),
             calendar: Vec::new(),
             app_usage: Vec::new(),
             bucket_seconds: 1,
             buckets: Vec::new(),
         });
     };
+    let mut parent_interfaces = BTreeMap::new();
+    if include_parent_interfaces {
+        for name in &interfaces {
+            if let Some(bytes) = interface_totals(&view, range.from, range.to, name)? {
+                parent_interfaces.insert(name.clone(), bytes);
+            }
+        }
+    }
     let app_usage_span = app_usage_span.filter(|_| !matches!(selection, Selection::Interface(_)));
     let span = range.to - range.from;
     let bucket_seconds = match app_usage_span {
@@ -897,6 +922,7 @@ pub fn browse_timeline(
                 destinations: result.destinations,
                 interfaces,
                 interface_totals: None,
+                parent_interfaces,
                 calendar,
                 bucket_seconds,
                 buckets: result.buckets,
@@ -941,6 +967,7 @@ pub fn browse_timeline(
         destinations,
         interfaces,
         interface_totals,
+        parent_interfaces,
         calendar,
         app_usage: Vec::new(),
         bucket_seconds,
@@ -1304,6 +1331,22 @@ mod tests {
                     (600, Some(244), Some(292)),
                     (1200, Some(61), Some(73)),
                 ]
+            );
+            let parent = browse_parent(&path, Range::new(300, 1500)?, &intervals)?;
+            assert_eq!(
+                counts(&parent.calendar),
+                [
+                    (300, Some(19), Some(41)),
+                    (600, Some(1096), Some(216)),
+                    (1200, Some(0), None),
+                ]
+            );
+            assert_eq!(
+                parent.parent_interfaces["test0"],
+                Bytes {
+                    received: Some(366),
+                    sent: Some(438),
+                }
             );
             Ok(())
         })();

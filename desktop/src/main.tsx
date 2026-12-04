@@ -15,71 +15,14 @@ import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeri
   type CalendarScale } from "./calendar";
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
-  ALL, applicationTarget, byApplication, decimal, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
+  ALL, applicationTarget, byApplication, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
   periodLabel, readableBytes, sumBytes, targetDetail, targetKey, targetName, volume,
   type ByteCounts, type History, type Target, type Period,
 } from "./history";
-import { displayedPeriod, useTraffic, type TrafficRange, type TrafficRequest } from "./useTraffic";
+import { useTraffic } from "./useTraffic";
+import { RangeNavigator } from "./RangeNavigator";
+import { availablePeriod, clock, detailPeriod, type DetailRange } from "./timeRange";
 import "./style.css";
-
-function historyExtent(period: Period, bounds: Period | null): Period {
-  return { from: Math.min(period.from, bounds?.from ?? period.from), to: Math.max(period.to, bounds?.to ?? period.to) };
-}
-
-function fitPeriod(extent: Period, length: number, start: number): Period {
-  const duration = Math.max(1, Math.min(extent.to - extent.from, Math.round(length)));
-  const from = Math.max(extent.from, Math.min(extent.to - duration, Math.round(start)));
-  return { from, to: from + duration };
-}
-
-function zoomPeriod(period: Period, extent: Period, length: number) {
-  return fitPeriod(extent, length, period.from + (period.to - period.from - length) / 2);
-}
-
-function TimeZoom({ period, bounds, liveSpan, onChange }: {
-  period: Period; bounds: Period | null; liveSpan: number | null; onChange: (range: TrafficRange) => void;
-}) {
-  const [preview, setPreview] = useState<number | null>(null);
-  const sliding = useRef(false);
-  const extent = historyExtent(period, bounds);
-  const total = Math.max(extent.to - extent.from, liveSpan ?? 0);
-  const duration = liveSpan ?? period.to - period.from;
-  const zoomLevel = total === 1 ? 0 : 100 * (1 - Math.log(duration) / Math.log(total));
-  const level = preview ?? Math.round(zoomLevel);
-  const span = (value: number) => Math.round(total ** (1 - value / 100));
-
-  function finish(value: number) {
-    const length = span(value);
-    if (liveSpan !== null) {
-      if (length !== duration) onChange({ seconds: length });
-    } else {
-      const next = zoomPeriod(period, extent, length);
-      if (!samePeriod(next, period)) onChange({ period: next });
-    }
-  }
-
-  return (
-    <label className="time-zoom">
-      <span>Time Zoom</span>
-      <Icon name="minus" />
-      <input type="range" name="time-zoom" autoComplete="off" min={0} max={100}
-        step={1} value={level} disabled={total === 1}
-        aria-valuetext={`${decimal.format(preview === null ? duration : span(level))} seconds shown`}
-        onPointerDown={() => { sliding.current = true; }}
-        onPointerUp={(event) => {
-          sliding.current = false;
-          setPreview(null);
-          finish(event.currentTarget.valueAsNumber);
-        }}
-        onPointerCancel={() => { sliding.current = false; setPreview(null); }}
-        onChange={(event) => {
-          if (sliding.current) setPreview(event.target.valueAsNumber);
-          else finish(event.target.valueAsNumber);
-        }} />
-      <Icon name="plus" />
-    </label>
-  );
-}
 
 function RangeButton({ label, icon, unavailable, onClick }: {
   label: string; icon: string; unavailable: boolean; onClick: () => void;
@@ -93,8 +36,8 @@ function RangeButton({ label, icon, unavailable, onClick }: {
   );
 }
 
-function RangeControls({ scale, parent, current, centerRange, onChoose, onReturn }: {
-  scale: CalendarScale; parent: Period; current: number; centerRange: TrafficRange | null;
+function RangeControls({ scale, parent, current, onChoose, onReturn }: {
+  scale: CalendarScale; parent: Period; current: number;
   onChoose: (scale: CalendarScale, time?: number) => void; onReturn: () => void;
 }) {
   const popover = useRef<HTMLDivElement>(null);
@@ -125,7 +68,7 @@ function RangeControls({ scale, parent, current, centerRange, onChoose, onReturn
         icon="plus" unavailable={!finer} onClick={() => chooseScale(finer)} />
       <RangeButton label="Next Period" icon="right" unavailable={isCurrent}
         onClick={() => onChoose(scale, parent.to)} />
-      <RangeButton label="Return to Current Period" icon="reset" unavailable={isCurrent && centerRange === null}
+      <RangeButton label="Return to Current Period" icon="reset" unavailable={isCurrent}
         onClick={onReturn} />
       <div className="range-popover" id="time-range" popover="auto" ref={popover}
         role="dialog" aria-labelledby="range-title">
@@ -190,21 +133,22 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
   );
 }
 
-function Summary({ history, totals, selection, onSelect, onWindowError }: {
-  history?: History; totals?: ByteCounts;
+function Summary({ history, ranking, totals, selection, onSelect, onWindowError }: {
+  history?: History; ranking?: History; totals?: ByteCounts;
   selection: Target; onSelect: (target: Target) => void; onWindowError: (message: string) => void;
 }) {
   const catalog = destinationsFor(history?.destinations ?? [], selection.kind === "interface" ? ALL : selection);
   const period = history?.period;
-  const applications = [...byApplication(catalog)].map(([app, rows]) => ({
-    target: applicationTarget(app, rows, history?.applications ?? {}), bytes: sumBytes(rows),
-  }));
+  const applications = useMemo(() => [...byApplication(ranking?.destinations ?? [])].map(([app, rows]) => ({
+    target: applicationTarget(app, rows, ranking?.applications ?? {}), bytes: sumBytes(rows),
+  })), [ranking]);
+  const scopedApps = byApplication(catalog);
   const selectedApp = selection.kind === "group" ? selection.application
     : selection.kind === "app" || selection.kind === "endpoint" ? selection : undefined;
   const inspected = selectedApp?.app != null
     ? applicationTarget(selectedApp.app, catalog, history?.applications ?? {})
-    : selection.kind === "group" && !selectedApp && applications.length === 1
-      && applications[0].target.app !== null ? applications[0].target : undefined;
+    : selection.kind === "group" && !selectedApp && scopedApps.size === 1 && catalog[0].app !== null
+      ? applicationTarget(catalog[0].app, catalog, history?.applications ?? {}) : undefined;
   if (inspected && selectedApp) {
     inspected.appLabel ??= selectedApp.appLabel;
     if (!inspected.processNames?.length) inspected.processNames = selectedApp.processNames;
@@ -271,9 +215,9 @@ function App() {
     setScope(({ filter }) => ({ target: next, filter: targetKey(filter) === targetKey(next) ? filter : next }));
   }
   const [grouping, setGrouping] = useState(readGrouping);
-  const [centerRange, setCenterRange] = useState<TrafficRange | null>(null);
-  const [resumeSeconds, setResumeSeconds] = useState<number>();
-  const [pausedFrame, setPausedFrame] = useState<{ context: object; data: History }>();
+  const [detail, setDetail] = useState<DetailRange | null>(null);
+  const [paused, setPaused] = useState<{ parentFrom: number; period: Period;
+    frame?: { data: History; target: Target; appUsageSpan: number | null } }>();
   const [view, setView] = useState<"speed" | "usage" | "map">("speed");
   const usageColors = useRef(new Map<string, number>());
   const appViewAvailable = target.kind !== "interface";
@@ -282,25 +226,30 @@ function App() {
   const [calendar, setCalendar] = useState<{ scale: CalendarScale; anchor: number | null }>({
     scale: "hour", anchor: null,
   });
-  const clock = () => Math.floor(Date.now() / 1000);
   const [now, setNow] = useState(clock);
   useEffect(() => {
     const timer = setInterval(() => setNow(clock()), 1000);
     return () => clearInterval(timer);
   }, []);
   const currentStart = calendarStart(calendar.scale, now);
-  const parentStart = calendar.anchor ?? currentStart;
+  const parentStart = calendar.anchor ?? paused?.parentFrom ?? currentStart;
   const columns = useMemo(() => calendarColumns(calendar.scale, parentStart), [calendar.scale, parentStart]);
   const parent = useMemo(() => ({ from: parentStart, to: columns[columns.length - 1].to }), [parentStart, columns]);
-  const startedCount = columns.filter((column) => column.from <= now).length;
-  const startedColumns = useMemo(() => columns.slice(0, startedCount), [columns, startedCount]);
-  const range = useMemo(() => centerRange ?? { period: parent, live: calendar.anchor === null },
-    [centerRange, parent, calendar.anchor]);
-  const liveSpan = "seconds" in range ? range.seconds : range.live ? parent.to - parent.from : null;
-  const appUsageSpan = showUsage ? liveSpan ?? 0 : null;
-  const request = useMemo<TrafficRequest>(() => ({
-    range, target: filter, calendar: startedColumns, appUsageSpan,
-  }), [range, filter, startedColumns, appUsageSpan]);
+  const available = availablePeriod(parent, now);
+  const visibleDetail = paused?.period ?? detailPeriod(available, detail);
+  const appUsageSpan = showUsage ? detail ? (detail.follow ? detail.period.to - detail.period.from : 0)
+    : parent.to - parent.from : null;
+  const readParent = useMemo(() => () => {
+    const period = availablePeriod(parent, clock());
+    return { period, target: ALL, parentScope: true, appUsageSpan: null,
+      calendar: columns.filter(({ from }) => from < period.to)
+        .map(({ from, to }) => ({ from, to: Math.min(to, period.to) })) };
+  }, [columns, parent]);
+  const detailScope = useMemo(() => ({ parent, detail, pausedPeriod: paused?.period }), [parent, detail, paused?.period]);
+  const readDetail = useMemo(() => () => ({
+    period: detailScope.pausedPeriod ?? detailPeriod(availablePeriod(detailScope.parent, clock()), detailScope.detail),
+    target: filter, calendar: [], appUsageSpan,
+  }), [detailScope, filter, appUsageSpan]);
   const [expanded, setExpanded] = useState(() => new Set(["all"]));
   const [chartMode, setChartMode] = useState<ChartMode>("area");
   const [origin, setOrigin] = useState(readOrigin);
@@ -322,41 +271,35 @@ function App() {
   const [search, setSearch] = useState("");
   const [revealTarget, setRevealTarget] = useState<{ key: string }>();
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
-  const { history, calendar: calendarData, error, pending, shown } = useTraffic(request, showMap);
+  const parentHistory = useTraffic(readParent).data;
+  const detailRead = useTraffic(readDetail, !paused, detailScope);
+  const frame = paused?.frame;
+  const history = frame?.target === filter && frame.appUsageSpan === appUsageSpan ? frame.data : detailRead.data;
+  const error = detailRead.error;
+  const pending = !history && !error;
+  const graphPeriod = history?.period ?? visibleDetail;
   const selection = useMemo(() => {
-    if (!shown || !target.path) return target;
+    if (!parentHistory || !target.path) return target;
     const application = target.kind === "group" ? target.application
       : target.kind === "app" || target.kind === "endpoint" ? target : undefined;
     if (!application) return target;
-    const rows = shown.destinations.filter((row) => row.app === application.app);
+    const rows = parentHistory.destinations.filter((row) => row.app === application.app);
     const row = destinationsFor(rows, target)[0] ?? target.endpoint;
     if (!row) return target;
-    const app = rows.length ? applicationTarget(application.app, rows, shown.applications)
+    const app = rows.length ? applicationTarget(application.app, rows, parentHistory.applications)
       : { ...application, kind: "app" as const };
     const path = rowPath(row, app, grouping).slice(0, target.path.length);
     const step = path.at(-1)!;
     return targetKey(step.target) === targetKey(target) ? { ...step.target, path, endpoint: step.endpoint } : target;
-  }, [grouping, shown, target]);
-  const rangePeriod = history?.period ?? displayedPeriod(range) ?? shown?.period ?? null;
-  const rangeBounds = shown?.bounds ?? null;
-
-  // Explicit filter, range, and view changes can still be inspected while paused.
-  const graphContext = useMemo(() => ({}), [filter, centerRange, calendar, view]);
-  const graphHistory = pausedFrame?.context === graphContext ? pausedFrame.data : history;
-  const graphPeriod = graphHistory?.period ?? rangePeriod;
-
-  useEffect(() => {
-    if (!showMap && pausedFrame && pausedFrame.context !== graphContext && history?.period) {
-      setPausedFrame({ context: graphContext, data: history });
-    }
-  }, [graphContext, history, pausedFrame, showMap]);
-
+  }, [grouping, parentHistory, target]);
+  const followsNow = parent.from === currentStart && (!detail || detail.follow);
   const playback = {
-    paused: Boolean(pausedFrame),
-    disabled: !graphHistory?.period && !pausedFrame,
+    paused: Boolean(paused),
+    disabled: !history?.period && !paused,
     onToggle: () => {
-      if (pausedFrame) setPausedFrame(undefined);
-      else if (graphHistory?.period) setPausedFrame({ context: graphContext, data: graphHistory });
+      if (paused) setPaused(undefined);
+      else if (history?.period) setPaused({ parentFrom: parent.from, period: history.period,
+        frame: { data: history, target: filter, appUsageSpan } });
     },
   };
 
@@ -371,17 +314,15 @@ function App() {
 
   function select(next: Target, reveal = false) {
     if (reveal && next.kind === "app") {
-      const app = next.app;
-      const row = destinationsFor(shown?.destinations ?? [], selection.kind === "interface" ? ALL : selection)
-        .find((row) => row.app === app);
+      const appId = next.app;
+      const row = (parentHistory?.destinations ?? history?.destinations)?.find(({ app }) => app === appId);
+      if (grouping !== "application") {
+        setGrouping("application");
+        localStorage.setItem(groupingKey, "application");
+      }
       if (row) {
-        const grouped = (selection.kind === "group" || selection.kind === "endpoint") && grouping !== "application";
-        if (!grouped && grouping !== "application") {
-          setGrouping("application");
-          localStorage.setItem(groupingKey, "application");
-        }
-        const path = rowPath(row, next, grouped ? grouping : "application").slice(0, grouped ? 2 : 1);
-        next = { ...path.at(-1)!.target, path };
+        const path = rowPath(row, next, "application").slice(0, 1);
+        next = { ...path[0].target, path };
       }
       setSearch("");
       expose(next);
@@ -399,7 +340,7 @@ function App() {
     localStorage.setItem(groupingKey, next);
     if (selection.kind === "interface" || selection.kind === "all") return;
     const application = selection.kind === "group" ? selection.application : selection;
-    const row = destinationsFor(shown?.destinations ?? [], selection)[0] ?? selection.endpoint;
+    const row = destinationsFor(parentHistory?.destinations ?? [], selection)[0] ?? selection.endpoint;
     if (row && application) {
       const path = rowPath(row, { ...application, kind: "app" }, next);
       const index = path.findIndex(({ target }) => {
@@ -423,41 +364,41 @@ function App() {
     select(ALL);
   }
 
-  function changeRange(range: TrafficRange) {
-    if ("seconds" in range) setResumeSeconds(range.seconds);
-    setCenterRange(range);
-    // A chart drill-down pins its parent across a rollover. Other center
-    // ranges leave an already historical parent in place.
-    if (calendar.anchor === currentStart) setCalendar({ scale: calendar.scale, anchor: null });
+  function resetDetail() {
+    setCalendar({ scale: calendar.scale, anchor: parent.from === currentStart ? null : parent.from });
+    setDetail(null);
+    if (paused) setPaused({ parentFrom: parent.from, period: availablePeriod(parent, clock()) });
   }
 
-  function changeGraphZoom(period: Period) {
-    changeRange(liveSpan === null ? { period } : { seconds: period.to - period.from });
+  function changeDetail(period: Period, reference: Period, attach = true) {
+    const follow = attach && reference.from === currentStart && period.to === reference.to;
+    if (reference.from === parent.from && samePeriod(period, reference)) {
+      resetDetail();
+      return;
+    }
+    setCalendar({ scale: calendar.scale, anchor: follow ? null : reference.from });
+    setDetail({ period, follow });
+    if (paused) setPaused({ parentFrom: reference.from, period });
+  }
+
+  function changeGraphZoom(period: Period, frame: Period) {
+    changeDetail(period, { from: calendarStart(calendar.scale, frame.from), to: followsNow && !paused ? frame.to : available.to });
   }
 
   function chooseCalendar(scale: CalendarScale, time?: number) {
-    const current = calendarStart(scale, now);
+    const current = calendarStart(scale, clock());
     const from = time === undefined ? current : calendarStart(scale, time);
-    if (from < 0) return;
+    if (from < 0 || (from === parent.from && scale === calendar.scale)) return;
     setCalendar({ scale, anchor: from >= current ? null : from });
-    setResumeSeconds(undefined);
-    setCenterRange(null);
+    setDetail(null);
+    setPaused(undefined);
   }
 
-  function returnToCurrent() {
-    setCalendar({ scale: calendar.scale, anchor: null });
-    setCenterRange(resumeSeconds === undefined ? null : { seconds: resumeSeconds });
-  }
-
-  const detailPeriod = centerRange && "period" in centerRange ? centerRange.period : null;
-  function chooseColumn(period: Period) {
-    if (samePeriod(detailPeriod, period)) {
-      setCenterRange(null);
-      if (calendar.anchor === currentStart) setCalendar({ scale: calendar.scale, anchor: null });
-    } else {
-      setCalendar({ scale: calendar.scale, anchor: parentStart });
-      setCenterRange({ period });
-    }
+  function chooseColumn(column: Period) {
+    const period = { from: column.from, to: Math.min(column.to, available.to) };
+    if (period.from >= period.to) return;
+    if (detail && samePeriod(visibleDetail, period)) resetDetail();
+    else changeDetail(period, available, false);
   }
 
   const selectedDestinations = destinationsFor(history?.destinations ?? [], selection);
@@ -482,7 +423,8 @@ function App() {
     <>
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
-        <AppTree destinations={shown?.destinations ?? []} applications={shown?.applications ?? {}} interfaces={shown?.interfaces ?? []}
+        <AppTree destinations={parentHistory?.destinations ?? []} applications={parentHistory?.applications ?? {}}
+          interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
           selection={selection} grouping={grouping} onGrouping={changeGrouping} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
@@ -515,11 +457,9 @@ function App() {
           footer={(
             <footer className="source-footer">
               <CalendarUsage scale={calendar.scale} now={now} columns={columns}
-                data={calendarData} detail={detailPeriod} onDetail={chooseColumn} />
-              {rangePeriod && <TimeZoom period={rangePeriod} bounds={rangeBounds}
-                liveSpan={liveSpan} onChange={changeRange} />}
+                data={parentHistory?.calendar} detail={detail ? visibleDetail : null} onDetail={chooseColumn} />
               <RangeControls scale={calendar.scale} parent={parent} current={currentStart}
-                centerRange={centerRange} onChoose={chooseCalendar} onReturn={returnToCurrent} />
+                onChoose={chooseCalendar} onReturn={() => chooseCalendar(calendar.scale)} />
             </footer>
           )}
           onToggle={(key) => setExpanded((previous) => {
@@ -578,16 +518,16 @@ function App() {
             {error && history && (
               <p className="refresh-message" role="status">Showing the last loaded traffic. Traffic will retry automatically.</p>
             )}
-            {showUsage && graphPeriod && (!error || graphHistory) ? (
-              <AppUsageChart period={graphPeriod} seconds={graphHistory?.bucketSeconds ?? 0}
-                series={graphHistory?.appUsage ?? []} catalog={graphHistory ?? shown} selection={selection}
-                colors={usageColors.current} live={liveSpan !== null} pending={!graphHistory}
+            {showUsage && graphPeriod && (!error || history) ? (
+              <AppUsageChart period={graphPeriod} seconds={history?.bucketSeconds ?? 0}
+                series={history?.appUsage ?? []} catalog={history} selection={selection}
+                colors={usageColors.current} live={followsNow} pending={!history}
                 playback={playback} onZoom={changeGraphZoom} />
-            ) : pending && !graphHistory ? (
+            ) : pending && !history ? (
               <div className="center-state"><span className="state-mark"><Icon name="pulse" /></span>
                 <h2>Loading traffic…</h2>
               </div>
-            ) : error && !graphHistory ? (
+            ) : error && !history ? (
               <div className="center-state" role="alert">
                 <span className="state-mark"><Icon name="database" /></span>
                 {error.kind === "missing" ? (
@@ -603,12 +543,12 @@ function App() {
                   </>
                 )}
               </div>
-            ) : graphHistory?.period ? (
-              <Chart period={graphHistory.period} seconds={graphHistory.bucketSeconds} buckets={graphHistory.buckets}
+            ) : history?.period ? (
+              <Chart period={history.period} seconds={history.bucketSeconds} buckets={history.buckets}
                 playback={playback} onZoom={changeGraphZoom} mode={chartMode}
-                emptyMessage={!graphHistory.buckets.length
+                emptyMessage={!history.buckets.length
                   ? selection.kind === "interface" ? "No recorded usage for this interface"
-                    : graphHistory.destinations.length ? "No traffic for this selection"
+                    : history.destinations.length ? "No traffic for this selection"
                     : "No recorded application traffic in this interval"
                   : undefined} />
             ) : (
@@ -617,9 +557,11 @@ function App() {
                 <h2>No Recorded Traffic</h2>
               </div>
             )}
+            <RangeNavigator key={calendar.scale} parent={available} detail={visibleDetail}
+              overview={parentHistory} onChange={changeDetail} onReset={resetDetail} />
           </>}
         </main>
-        <Summary history={history} totals={history ? currentTotals : undefined}
+        <Summary history={history} ranking={history ?? detailRead.previous} totals={history ? currentTotals : undefined}
           selection={selection} onSelect={(target) => select(target, true)} onWindowError={setWindowError} />
         {windowError && <p className="window-error" role="alert">{windowError}</p>}
       </div>

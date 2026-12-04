@@ -48,12 +48,14 @@ export type History = {
   geolocation: GeoStatus | null;
   interfaces: string[];
   interfaceTotals: ByteCounts | null;
+  parentInterfaces: Record<string, ByteCounts>;
   bucketSeconds: number;
   buckets: Bucket[];
   calendar: Bucket[];
   appUsage: AppSeries[];
 };
-export type HistoryRequest = { path: string | null; period: Period | null; target: Target; calendar: Period[]; appUsageSpan: number | null };
+export type HistoryRequest = { path: string | null; period: Period | null; target: Target; calendar: Period[];
+  appUsageSpan: number | null; parentScope?: boolean };
 export type ReadError = { kind: "missing"; path: string } | { kind: "read"; message: string };
 
 export const ALL: Target = { kind: "all" };
