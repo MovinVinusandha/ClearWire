@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import {
   exactBytes, targetKey, usageBytes, volume, type AppLabels, type ByteCounts, type Destination, type Target,
 } from "./history";
-import { connectionTree, groupings, visibleConnections, type ConnectionNode, type Grouping } from "./connectionTree";
+import { connectionTree, visibleConnections, type ConnectionNode, type Grouping } from "./connectionTree";
 
 type Node = Omit<ConnectionNode, "target" | "bytes"> & Pick<Partial<ConnectionNode>, "target" | "bytes">;
 type Props = {
@@ -12,7 +12,6 @@ type Props = {
   interfaceTotals: Record<string, ByteCounts>;
   selection: Target;
   grouping: Grouping;
-  onGrouping: (value: Grouping) => void;
   expanded: Set<string>;
   onToggle: (key: string) => void;
   onSelect: (target: Target) => void;
@@ -23,7 +22,7 @@ type Props = {
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, interfaceTotals, selection, grouping, onGrouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ destinations, applications, interfaces, interfaceTotals, selection, grouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focused, setFocused] = useState<{ grouping: Grouping; target?: Target }>();
@@ -105,14 +104,7 @@ export function AppTree({ destinations, applications, interfaces, interfaceTotal
               onChange={(event) => onSearch(event.target.value)} />
           </label>
         </div>
-        <div className="tree-grouping">
-          <h2 className="sr-only" id="tree-title">Connections and interfaces</h2>
-          <label htmlFor="connection-grouping">Group by</label>
-          <select id="connection-grouping" name="connection-grouping" value={grouping}
-            onChange={(event) => onGrouping(event.target.value as Grouping)}>
-            {Object.entries(groupings).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </div>
+        <h2 className="sr-only" id="tree-title">Connections and interfaces</h2>
       </div>
       <p className="sr-only" id="tree-help">Use arrow keys to move or expand. Press Enter or Space to select.</p>
       <div className="tree-scroll" ref={tree} role="tree" aria-labelledby="tree-title" aria-describedby="tree-help"
@@ -201,6 +193,7 @@ const shapes: Record<string, ReactNode> = {
   endpoint: <><circle cx="12" cy="12" r="4" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" /></>,
   network: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z" /></>,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
+  grouping: <path d="M2 13h3v5H2zm5-4h3v9H7zm5-4h3v13h-3zm5 6h3v7h-3z" />,
   settings: <path d="M4 6h6m4 0h6M10 3v6M4 12h11m4 0h1m-5-3v6M4 18h3m4 0h9M7 15v6" />,
   reset: <><path d="M4 10a8 8 0 1 1 1.9 7.5M4 4v6h6" /><path d="M12 8v4l3 2" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,

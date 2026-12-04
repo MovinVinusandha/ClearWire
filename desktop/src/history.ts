@@ -208,7 +208,6 @@ export function formatRate(value: number) {
   return (value > 0 && value < 0.001 ? smallRate : rateDecimal).format(value);
 }
 const date = new Intl.DateTimeFormat(undefined, {
-  timeZone: "UTC",
   year: "numeric",
   month: "short",
   day: "numeric",
@@ -216,24 +215,24 @@ const date = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
   second: "2-digit",
   hourCycle: "h23",
+  timeZoneName: "shortOffset",
 });
 const time = new Intl.DateTimeFormat(undefined, {
-  timeZone: "UTC",
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
   hourCycle: "h23",
 });
 const shortDate = new Intl.DateTimeFormat(undefined, {
-  timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
+  year: "numeric", month: "short", day: "numeric",
 });
 const dateAndMinute = new Intl.DateTimeFormat(undefined, {
-  timeZone: "UTC", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 
 export function dateTime(seconds: number) { return date.format(seconds * 1000); }
 export function periodLabel(period: Period) {
-  return `${date.formatRange(period.from * 1000, period.to * 1000)} UTC`;
+  return date.formatRange(period.from * 1000, period.to * 1000);
 }
 export function axisTime(seconds: number, duration: number) {
   const formatter = duration < 86400 ? time : duration < 7 * 86400 ? dateAndMinute : shortDate;

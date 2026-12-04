@@ -111,7 +111,7 @@ The window opens the [default recorder database](#record-and-query-local-usage) 
 
 The sidebar and detail panes refresh about once a second. The graph or map, Summary, and Top Applications share one detail snapshot. Fixed selections include new commits inside their exact dates.
 
-Use **Group by** under Search to browse the same recorded traffic four ways. The choice is saved across launches.
+Use **Group by** beside Settings to browse the same recorded traffic four ways. The choice is saved across launches.
 
 | Group by | Sidebar levels |
 | --- | --- |
@@ -152,7 +152,7 @@ Hover or Tab to a column to read its local interval and exact bytes. Use Left, R
 
 The center provides **Speed**, **App Usage**, and **Map**. Switching views keeps the tree selection and both time ranges. Map uses the detail interval and reserves the center canvas for destinations. Interface selections show Speed.
 
-The navigator below Speed and App Usage shows total observed application activity across the available parent period. Drag either handle to change that bound, drag inside the band to move the interval, or drag across the plot in either direction to narrow it. Tab to a handle and use the arrow keys for one-second steps, Shift with an arrow for larger steps, or Home and End to reach its limits. The handles expose their exact UTC times. Use **Reset** to restore the full available parent period. Choosing a different parent period also resets the detail interval.
+The navigator below Speed and App Usage shows total observed application activity across the available parent period. Drag either handle to change that bound, drag inside the band to move the interval, or drag across the plot in either direction to narrow it. Tab to a handle and use the arrow keys for one-second steps, Shift with an arrow for larger steps, or Home and End to reach its limits. The handles expose exact times in the system time zone. Desktop charts, Map, and Summary display local time. Use **Reset** to restore the full available parent period. Choosing a different parent period also resets the detail interval.
 
 The full current period follows the clock. A narrower interval with its end at the live edge keeps its selected duration as time advances, within the parent period. Moving the end into the past pins both bounds so late commits can update the totals at the same timestamps.
 
@@ -280,7 +280,7 @@ The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XD
 
 Open **Settings → History Storage** from the sliders button above Search. It shows the current policy and the combined size of the database and any SQLite write-ahead log, shared-memory or rollback journal files. **Manage Retention** shows the exact byte count and previews which samples a shorter policy would remove.
 
-New and existing recordings default to **Keep all history**. Once the database exists, choose **7, 30, 90, or 365 days**. Before saving a shorter policy, review the UTC cutoff and the number of application and interface samples currently eligible for permanent removal, then confirm. The policy is saved in the database the desktop is following. It applies to any recorder using that same file, including foreground CLI recording and the systemd user service when the desktop is closed. Other databases have their own policy.
+New and existing recordings default to **Keep all history**. Once the database exists, choose **7, 30, 90, or 365 days**. Before saving a shorter policy, review the cutoff in local time and the number of application and interface samples currently eligible for permanent removal, then confirm. The policy is saved in the database the desktop is following. It applies to any recorder using that same file, including foreground CLI recording and the systemd user service when the desktop is closed. Other databases have their own policy.
 
 The recorder computes one rolling cutoff for each cleanup batch as the current UTC Unix time minus the chosen number of 24-hour days. It removes rows strictly before that cutoff and keeps rows exactly at it. Large expiries drain between samples in batches of up to 2,048 application and 2,048 interface rows. Cleanup resumes if the recorder stops, and changing back to **Keep all history** stops future expiry. Already expired samples are permanently removed.
 

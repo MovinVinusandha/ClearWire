@@ -115,7 +115,7 @@ export function HistoryStorage() {
               <p>
                 As of this preview, the recorder would permanently remove {whole.format(expiry.appRows)}
                 {" application samples and "}{whole.format(expiry.interfaceRows)} interface samples before{" "}
-                <time dateTime={new Date(expiry.before * 1000).toISOString()}>{dateTime(expiry.before)} UTC</time>.
+                <time dateTime={new Date(expiry.before * 1000).toISOString()}>{dateTime(expiry.before)}</time>.
                 The cutoff moves as recording continues.
               </p>
             </div>

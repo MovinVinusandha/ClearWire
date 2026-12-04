@@ -11,10 +11,10 @@ type Props = {
 
 type Drag = { part: RangePart; parent: Period; selection: Period; x: number; width: number };
 
-const day = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "short", day: "numeric" });
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 function RangeTime({ value, showDate }: { value: number; showDate: boolean }) {
-  return <time dateTime={new Date(value * 1000).toISOString()} title={`${dateTime(value)} UTC`}>
+  return <time dateTime={new Date(value * 1000).toISOString()} title={dateTime(value)}>
     {showDate && <span>{day.format(value * 1000)}</span>}
     <span>{axisTime(value, 0)}</span>
   </time>;
@@ -87,7 +87,7 @@ export function RangeNavigator({ parent, detail, overview, onChange, onReset }: 
           const max = part === "start" ? selection.to - 1 : visibleParent.to;
           return <div key={part} role="slider" className={`navigator-handle ${part}`} tabIndex={0}
             aria-label={part === "start" ? "Detail start" : "Detail end"} aria-valuemin={min} aria-valuemax={max}
-            aria-valuenow={value} aria-valuetext={`${dateTime(value)} UTC`} title={`${dateTime(value)} UTC`}
+            aria-valuenow={value} aria-valuetext={dateTime(value)} title={dateTime(value)}
             onPointerDown={(event) => start(event, part)}
             onKeyDown={(event) => {
               const step = event.shiftKey ? Math.max(1, Math.round(duration / 100)) : 1;

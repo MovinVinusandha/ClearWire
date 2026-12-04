@@ -527,3 +527,13 @@ Added a two-handle navigator beneath Speed and App Usage, with band dragging, pl
 The synthetic production fixture reconciled the 3,050 B sent and 7,150 B received in the parent with App A's 100 B sent and 600 B received in the chosen fifteen minutes. It verified both app rows and Unattributed in the parent, the global ranking while changing selections, and exclusion of a sample exactly at the detail end. Linux WebKit/X11 checks covered both handles, keyboard changes, band dragging, reverse brushing on both plots, sub-threshold click inspection, calendar selection, reset, view switching, live following, a refresh during a held drag, pause and play, and new SQLite writes inside and outside a pinned selection through an hour rollover. The [synthetic screenshots](../target/time-range-review) show the previous UI and the new full and narrowed views, including both themes at 700 × 600.
 
 Root and desktop formatting, Clippy, 16 root and nine desktop Rust tests, calendar tests, TypeScript, the locked Tauri production build, and `git diff --check` passed. The fixture used synthetic SQLite records and a controlled clock. Next, verify touch and screen-reader interaction on Wayland. Changes remain unstaged and uncommitted.
+
+## 2026-12-04 · Grouping menu, local time, and Summary polish
+
+Moved Group by to the sidebar toolbar beside Settings. Matched the navigator outline to panel dividers, displayed system-local timestamps, and used decimal totals and ranking units in Summary. Increased the total-card padding and removed the copy button's extra line height to align executable paths.
+
+The locked production Tauri build, TypeScript, calendar tests, and diff checks passed. The WebKit/X11 range fixture passed with Asia/Tokyo, including local midnight and the exact detail bounds. A synthetic Asia/Colombo run verified the GMT+5:30 display, 3.2 KB sent and 1.25 MB received, navigator border color, and label and path alignment within one pixel. The older grouping fixture was updated for the toolbar menu and still needs its exact-range setup migrated. Next, verify the menu placement and focus on Wayland.
+
+## 2026-12-04 · Group by menu placement
+
+Anchored the popup beneath its toolbar button and kept it inside the left window edge when space is tight. The locked production build and diff checks passed. WebKit/X11 measured a 4 px gap and aligned right edges at 1360 px and 700 px window widths. Next, verify the clamped placement with the Map toolbar open at minimum width.

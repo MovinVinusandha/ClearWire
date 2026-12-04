@@ -199,7 +199,7 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
       if (value === null) return `${directionLabel[key]} unavailable`;
       return `${directionLabel[key]} ${exactBytes(value).replace(/\sB$/, " bytes")}, ${bandwidthLabel(slotRate(slot, key))}`;
     }).join(". ") : "No recorded deltas";
-    return `${dateTime(slot.from)} UTC. ${details}.`;
+    return `${dateTime(slot.from)}. ${details}.`;
   }
 
   function inspect(next: number) {
@@ -319,7 +319,7 @@ export function Chart({ period, seconds, buckets, playback, onZoom, mode, emptyM
               left: `clamp(6px, calc(${percent(hovered.x)} + 12px), calc(100% - min(234px, 100% - 12px) - 6px))`,
               top: `clamp(6px, calc(${percent(hovered.y)} + 12px), calc(100% - ${bucket ? 112 : 58}px))`,
             }}>
-              <strong>{dateTime(current.from)} UTC</strong>
+              <strong>{dateTime(current.from)}</strong>
               {bucket ? directions.map((key) => (
                 <div className="tooltip-direction" key={key}>
                   <span className={`series ${key}`}><Icon name={key} />{directionLabel[key]}</span>

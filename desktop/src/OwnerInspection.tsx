@@ -35,7 +35,7 @@ export function OwnerInspection({ endpoint }: { endpoint?: string }) {
   return (
     <section className="owner-inspection" aria-label="Connection ownership">
       <p role="status" className="owner-status">{status}</p>
-      {result && <p className="muted">Inspected {dateTime(result.inspectedAt)} UTC</p>}
+      {result && <p className="muted">Inspected {dateTime(result.inspectedAt)}</p>}
       {visible && <>
         <p className="muted">{visible.protocol} · {visible.family}</p>
         <p className="owner-address" translate="no">Remote <bdi>{visible.remote}</bdi></p>

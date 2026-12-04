@@ -2,6 +2,7 @@
 """Exercise ClearWire's release webview and SQLite reads with a synthetic recording."""
 import argparse
 import base64
+from datetime import datetime
 import os
 from pathlib import Path
 import runpy
@@ -9,6 +10,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = runpy.run_path(str(ROOT / "scripts/history-performance.py"))
@@ -16,6 +18,7 @@ BINARY = ROOT / "desktop/src-tauri/target/release/traffic-monitor-desktop"
 OUTPUT = ROOT / "target/time-range-review"
 START = 1796216400  # 13:00 UTC.
 END = START + 3600
+FIXTURE_ZONE = "Asia/Tokyo"
 DETAIL = (START + 600, START + 1500)
 INSERT = "INSERT INTO app_usage VALUES (?, ?, ?, ?, ?)"
 ROWS = [
@@ -55,9 +58,9 @@ def tree(app, label, action="select"):
 
 def grouping(app, name):
     app.js("""
-        const select = document.querySelector('#connection-grouping');
-        select.value = arguments[0];
-        select.dispatchEvent(new Event('change', {bubbles: true}));
+        const trigger = document.querySelector('.grouping-trigger');
+        trigger.click();
+        document.querySelector('#connection-grouping:popover-open button[data-grouping="' + arguments[0] + '"]').click();
     """, name)
 
 
@@ -166,7 +169,7 @@ def exercise(app, path):
     assert expected["rank"]["App A"] == [100, 600] and expected["rank"]["App B"] == [300, 200], expected
     assert expected["handles"] == list(DETAIL), expected
     app.wait("document.activeElement.matches('.navigator-handle.end')")
-    assert app.js("return document.querySelector('.navigator-handle.end').getAttribute('aria-valuetext').includes('13:25:00')")
+    assert app.js("return document.querySelector('.navigator-handle.end').getAttribute('aria-valuetext').includes('22:25:00')")
     screenshot(app, "after-narrowed-light")
     print("Exact parent, tree, detail, ranking, exclusive boundary and focused handles passed", flush=True)
 
@@ -294,8 +297,10 @@ def exercise(app, path):
     app.js("document.querySelector('[aria-label=\"Return to Current Period\"]').click()")
     bounds(app, END, END + 60)
     app.js("document.querySelector('[aria-label=\"Zoom Out to Day\"]').click()")
-    bounds(app, END - END % 86400, END + 60)
-    assert snapshot(app)["handles"] == [END - END % 86400, END + 60]
+    day_start = int(datetime.fromtimestamp(END, ZoneInfo(FIXTURE_ZONE)).replace(
+        hour=0, minute=0, second=0).timestamp())
+    bounds(app, day_start, END + 60)
+    assert snapshot(app)["handles"] == [day_start, END + 60]
     app.js("document.querySelector('[aria-label=\"Zoom In to Hour\"]').click()")
     bounds(app, END, END + 60)
     assert snapshot(app)["handles"] == [END, END + 60]
@@ -318,7 +323,7 @@ def main():
             writer.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 10000, 20000)", (START + 700,))
         add(db, *ROWS)
         env = os.environ | {f"XDG_{name.upper()}_HOME": str(work / name) for name in ("state", "data", "config", "cache")}
-        env.update(TZ="UTC", TAURI_AUTOMATION="true", TAURI_WEBVIEW_AUTOMATION="true", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
+        env.update(TZ=FIXTURE_ZONE, TAURI_AUTOMATION="true", TAURI_WEBVIEW_AUTOMATION="true", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
                    WEBKIT_DISABLE_DMABUF_RENDERER="1", TMPDIR=temporary)
         port = 18839
         driver = subprocess.Popen(["WebKitWebDriver", "--host=127.0.0.1", f"--port={port}"], env=env)

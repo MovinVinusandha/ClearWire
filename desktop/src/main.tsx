@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
 import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
-import { groupingKey, readGrouping, rowPath, type Grouping } from "./connectionTree";
+import { groupingKey, groupings, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
 import { AppUsageChart } from "./AppUsageChart";
 import { CalendarUsage } from "./CalendarUsage";
@@ -16,7 +16,7 @@ import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeri
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
   ALL, applicationTarget, byApplication, dateTime, destinationsFor, domainName, directionLabel, directions, exactBytes,
-  periodLabel, readableBytes, sumBytes, targetDetail, targetKey, targetName, volume,
+  periodLabel, usageBytes, sumBytes, targetDetail, targetKey, targetName, volume,
   type ByteCounts, type History, type Target, type Period,
 } from "./history";
 import { useTraffic } from "./useTraffic";
@@ -120,7 +120,7 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
                     <span className={`series ${key}`} key={key}>
                       <Icon name={key} />
                       <span className="sr-only">{directionLabel[key]} {exactBytes(bytes[key])}</span>
-                      <span aria-hidden="true">{readableBytes(bytes[key])}</span>
+                      <span aria-hidden="true">{usageBytes(bytes[key])}</span>
                     </span>
                   ))}
                 </span>
@@ -180,7 +180,7 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
             {directions.map((key) => (
               <div className={`total-card ${key}`} key={key} title={`${directionLabel[key]} · ${totals ? exactBytes(totals[key]) : "—"}`}>
                 <dt className="series"><Icon name={key} /><span className="sr-only">{directionLabel[key]}</span></dt>
-                <dd className="total-amount">{totals ? readableBytes(totals[key]) : "—"}</dd>
+                <dd className="total-amount">{totals ? usageBytes(totals[key]) : "—"}</dd>
                 {totals && <dd className="total-exact sr-only">{exactBytes(totals[key])}</dd>}
               </div>
             ))}
@@ -194,7 +194,7 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
           <OwnerInspection key={targetKey(selection)} endpoint={selection.kind === "endpoint" ? selection.remote : undefined} />
         )}
         <details className="active-period" open>
-          <summary className="section-disclosure"><Icon name="right" />Active Period <span className="muted">UTC</span></summary>
+          <summary className="section-disclosure"><Icon name="right" />Active Period <span className="muted">Local time</span></summary>
           {period ? (
             <dl title={`[${period.from}, ${period.to})`}>
               <div><dt>Start</dt><dd>{dateTime(period.from)}</dd></div>
@@ -215,6 +215,7 @@ function App() {
     setScope(({ filter }) => ({ target: next, filter: targetKey(filter) === targetKey(next) ? filter : next }));
   }
   const [grouping, setGrouping] = useState(readGrouping);
+  const groupingTrigger = useRef<HTMLButtonElement>(null);
   const [detail, setDetail] = useState<DetailRange | null>(null);
   const [paused, setPaused] = useState<{ parentFrom: number; period: Period;
     frame?: { data: History; target: Target; appUsageSpan: number | null } }>();
@@ -425,7 +426,7 @@ function App() {
       <div className="workspace">
         <AppTree destinations={parentHistory?.destinations ?? []} applications={parentHistory?.applications ?? {}}
           interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
-          selection={selection} grouping={grouping} onGrouping={changeGrouping} expanded={expanded} onSelect={select}
+          selection={selection} grouping={grouping} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
             <div className="tree-toolbar">
@@ -437,6 +438,28 @@ function App() {
                 }}>
                 <Icon name="settings" />
               </button>
+              <button type="button" className="icon-button grouping-trigger" ref={groupingTrigger}
+                popoverTarget="connection-grouping" aria-haspopup="dialog" aria-label={`Group by: ${groupings[grouping]}`}
+                title="Group by">
+                <Icon name="grouping" />
+              </button>
+              <div className="grouping-popover" id="connection-grouping" popover="auto"
+                role="dialog" aria-labelledby="grouping-title"
+                onBeforeToggle={(event) => {
+                  const anchor = groupingTrigger.current?.getBoundingClientRect();
+                  if (event.newState !== "open" || !anchor) return;
+                  event.currentTarget.style.setProperty("--grouping-top", `${anchor.bottom + 4}px`);
+                  event.currentTarget.style.setProperty("--grouping-right", `${window.innerWidth - anchor.right}px`);
+                }}>
+                <h2 id="grouping-title">Group by</h2>
+                {(Object.keys(groupings) as Grouping[]).map((option) => (
+                  <button key={option} type="button" data-grouping={option} aria-pressed={option === grouping}
+                    popoverTarget="connection-grouping" popoverTargetAction="hide"
+                    onClick={() => { changeGrouping(option); groupingTrigger.current?.focus(); }}>
+                    {groupings[option]}
+                  </button>
+                ))}
+              </div>
               {map && <>
                 <button type="button" className="map-destinations-trigger" popoverTarget="map-destinations"
                   aria-haspopup="dialog">Destinations</button>

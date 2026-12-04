@@ -64,9 +64,9 @@ def exact(app, start, end):
 
 def group(app, name):
     app.js("""
-        const select = document.querySelector('#connection-grouping');
-        select.value = arguments[0];
-        select.dispatchEvent(new Event('change', {bubbles:true}));
+        const trigger = document.querySelector('.grouping-trigger');
+        trigger.click();
+        document.querySelector('#connection-grouping:popover-open button[data-grouping="' + arguments[0] + '"]').click();
     """, name)
 
 
@@ -258,7 +258,7 @@ def exercise(app, db):
     app.wait("innerWidth === 700 && innerHeight === 600")
     assert app.js("const tree=document.querySelector('.tree-scroll');return tree.scrollWidth===tree.clientWidth")
     app.js("localStorage.setItem('traffic-monitor.appearance','Light'); location.reload()")
-    app.wait("document.documentElement.dataset.appearance === 'light' && document.querySelector('#connection-grouping')?.value === 'country'")
+    app.wait("document.documentElement.dataset.appearance === 'light' && document.querySelector('#connection-grouping [data-grouping=country]')?.getAttribute('aria-pressed') === 'true'")
     exact(app, START, END)
     open_rows(app)
     assert app.js("const row=document.querySelector('.tree-root .tree-label');return row.scrollWidth===row.clientWidth")
@@ -322,9 +322,8 @@ def long_history(app, path):
         for _ in range(4):
             for mode, label in (("server", "192.0.2.1"), ("application", "app-001")):
                 change = app.measure(f"""
-                    const control=document.querySelector('#connection-grouping');
-                    control.value='{mode}';
-                    control.dispatchEvent(new Event('change',{{bubbles:true}}));
+                    document.querySelector('.grouping-trigger').click();
+                    document.querySelector('#connection-grouping:popover-open [data-grouping={mode}]').click();
                 """, f"""[...document.querySelectorAll('.tree-row.level-2')].some(r=>r.querySelector('.tree-label').textContent==='{label}')""")
                 expansion = app.measure(f"""
                     const row=[...document.querySelectorAll('.tree-row.level-2')].find(r=>r.querySelector('.tree-label').textContent==='{label}');
@@ -401,7 +400,7 @@ def main():
             app.close()
             (geo / "dbip-country-lite.csv").unlink()
             open_desktop()
-            app.wait("document.querySelector('#connection-grouping').value === 'country'")
+            app.wait("document.querySelector('#connection-grouping [data-grouping=country]').getAttribute('aria-pressed') === 'true'")
             exact(app, START, END)
             app.wait("""[...document.querySelectorAll('.tree-row.level-2 .tree-label')].map(row=>row.textContent)
                      .filter(label=>label!=='fixture0').sort().join() === 'Local network,Unknown country'""")
