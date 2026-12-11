@@ -17,6 +17,10 @@ mod retention;
 pub use retention::{preview_retention, set_retention, storage, Expiry, Storage};
 
 // The (interface, sampled_at) index can seek directly to each different name.
+/// Aggregate history uses a name that cannot occur in the Linux interface list.
+pub const MAIN_INTERFACE: &str = "Main interface";
+pub const SYSTEM_TRAFFIC: &str = "Automatic traffic";
+
 const INTERFACE_NAMES: &str = "WITH RECURSIVE names(name) AS (
     SELECT MIN(interface) FROM interface_usage
     UNION ALL
@@ -158,6 +162,27 @@ impl Recorder {
         if !has_column(&schema, "executable")? {
             schema.execute("ALTER TABLE app_usage ADD COLUMN executable TEXT", [])?;
         }
+        let timed: bool = schema.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name = 'elapsed_ns')",
+            [], |row| row.get(0),
+        )?;
+        if !timed {
+            schema.execute(
+                "ALTER TABLE interface_usage ADD COLUMN elapsed_ns INTEGER",
+                [],
+            )?;
+        }
+        let classified: bool = schema.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name = 'link_class')",
+            [], |row| row.get(0),
+        )?;
+        if !classified {
+            schema.execute("ALTER TABLE interface_usage ADD COLUMN link_class TEXT", [])?;
+        }
+        schema.execute(
+            "CREATE INDEX IF NOT EXISTS interface_usage_time ON interface_usage(sampled_at)",
+            [],
+        )?;
         schema.execute(retention::CREATE_POLICY, [])?;
         schema.commit()?;
         Ok(Self { db, _lock: lock })
@@ -185,6 +210,19 @@ impl Recorder {
         apps: impl Iterator<Item = AppDelta<'a>>,
         interfaces: impl Iterator<Item = (&'a str, Bytes)>,
     ) -> Result<()> {
+        self.write_sample(timestamp, None, apps, interfaces)
+    }
+
+    pub fn write_sample<'a>(
+        &mut self,
+        timestamp: i64,
+        elapsed: Option<Duration>,
+        apps: impl Iterator<Item = AppDelta<'a>>,
+        interfaces: impl Iterator<Item = (&'a str, Bytes)>,
+    ) -> Result<()> {
+        let elapsed_ns = elapsed
+            .map(|duration| i64::try_from(duration.as_nanos()))
+            .transpose()?;
         let transaction = self.db.transaction()?;
         {
             let mut insert_app = transaction.prepare_cached(
@@ -204,12 +242,19 @@ impl Recorder {
                 ])?;
             }
             let mut insert_interface = transaction.prepare_cached(
-                "INSERT INTO interface_usage (sampled_at, interface, received, sent)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO interface_usage (sampled_at, interface, received, sent, elapsed_ns, link_class)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for (interface, bytes) in interfaces {
                 let (received, sent) = bytes.sql_values()?;
-                insert_interface.execute(params![timestamp, interface, received, sent])?;
+                insert_interface.execute(params![
+                    timestamp,
+                    interface,
+                    received,
+                    sent,
+                    elapsed_ns,
+                    crate::interfaces::link_class(interface)
+                ])?;
             }
         }
         transaction.commit()?;
@@ -698,15 +743,57 @@ fn aligned_bucket_seconds(span: i64) -> i64 {
     .unwrap_or_else(|| (1 + (minimum - 1) / 2_419_200) * 2_419_200)
 }
 
+fn grouped(source: &str) -> bool {
+    source == SYSTEM_TRAFFIC || source.starts_with("Custom:")
+}
+
+// Linux adapter names cannot contain whitespace or a slash. Match whole
+// selection tokens so an adapter selected by both name and class counts once.
+fn interface_filter(db: &Connection, source: &str, parameter: &str) -> rusqlite::Result<String> {
+    if !grouped(source) {
+        return Ok(format!("interface = {parameter}"));
+    }
+    let classified: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name='link_class')",
+        [],
+        |row| row.get(0),
+    )?;
+    let class = if classified { "link_class" } else { "NULL" };
+    if source == SYSTEM_TRAFFIC {
+        return Ok(format!(
+            "{class} IN ('/wifi', '/ethernet') AND {parameter} IS NOT NULL"
+        ));
+    }
+    let tokens = format!("(' ' || substr({parameter}, 8) || ' ')");
+    Ok(format!("(instr({tokens}, ' ' || interface || ' ') > 0 OR instr({tokens}, ' ' || {class} || ' ') > 0)"))
+}
+
+pub fn recorded_external_interfaces(path: &Path, class: Option<&str>) -> Result<Vec<String>> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut stmt = db.prepare(&format!(
+        "{INTERFACE_NAMES} SELECT name FROM names WHERE EXISTS (
+            SELECT 1 FROM interface_usage WHERE interface = name
+            AND link_class IN ('/wifi', '/ethernet') AND (?1 IS NULL OR link_class = ?1)
+        )"
+    ))?;
+    let names = stmt
+        .query_map([class], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(names)
+}
+
 fn interface_totals(
     db: &Connection,
     from: i64,
     to: i64,
     interface: &str,
 ) -> rusqlite::Result<Option<Bytes>> {
+    let filter = interface_filter(db, interface, "?3")?;
     db.query_row(
-        "SELECT SUM(received), SUM(sent) FROM interface_usage
-         WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?3 GROUP BY interface",
+        &format!(
+            "SELECT SUM(received), SUM(sent) FROM interface_usage
+         WHERE sampled_at >= ?1 AND sampled_at < ?2 AND {filter} HAVING COUNT(*) > 0"
+        ),
         params![from, to, interface],
         |row| {
             Ok(Bytes {
@@ -729,8 +816,13 @@ fn calendar_buckets(
     remote: Option<&str>,
     filter_sql: &str,
 ) -> Result<Vec<Bucket>> {
-    let source = if interface.is_some() {
-        "interface_usage WHERE interface = ?1".to_owned()
+    let source = if let Some(name) = interface {
+        format!(
+            "interface_usage WHERE {}",
+            interface_filter(db, name, "?1")?
+        )
+    } else if filter_sql.is_empty() {
+        "app_usage WHERE 1".to_owned()
     } else {
         format!("app_usage WHERE {filter_sql}")
     };
@@ -748,10 +840,55 @@ fn calendar_buckets(
     let mut statement = db.prepare(&sql)?;
     let rows = match interface {
         Some(name) => statement.query([name])?,
+        None if filter_sql.is_empty() => statement.query([])?,
         None => statement
             .query(named_params! {":filter": app_filter, ":app": app, ":remote": remote})?,
     };
     Ok(rows.mapped(read_bucket).collect::<rusqlite::Result<_>>()?)
+}
+
+/// Read only the global application calendar, without resolving identities,
+/// destinations, or interface counters.
+pub fn global_calendar(path: &Path, intervals: &[Range]) -> Result<Vec<Bucket>> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    calendar_buckets(&db, intervals, None, 0, None, None, "")
+}
+
+pub fn interface_calendar(path: &Path, intervals: &[Range], name: &str) -> Result<Vec<Bucket>> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    calendar_buckets(&db, intervals, Some(name), 0, None, None, "")
+}
+
+/// Return the most recent fresh counter delta and its measured interval.
+pub fn recent_interface_sample(
+    path: &Path,
+    name: &str,
+    now: i64,
+) -> Result<Option<(Bytes, Duration)>> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    let filter = interface_filter(&db, name, "?1")?;
+    Ok(db
+        .query_row(
+            &format!(
+                "SELECT SUM(received), SUM(sent), elapsed_ns FROM interface_usage
+         WHERE {filter} AND sampled_at BETWEEN ?2 AND ?3 AND elapsed_ns > 0
+         GROUP BY sampled_at, elapsed_ns ORDER BY sampled_at DESC, MAX(rowid) DESC LIMIT 1"
+            ),
+            params![name, now.saturating_sub(2), now],
+            |row| {
+                Ok((
+                    Bytes {
+                        received: row.get(0)?,
+                        sent: row.get(1)?,
+                    },
+                    Duration::from_nanos(row.get(2)?),
+                ))
+            },
+        )
+        .optional()?)
 }
 
 fn read_bucket(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
@@ -784,11 +921,32 @@ pub fn browse_timeline(
     intervals: &[Range],
     app_usage_span: Option<i64>,
 ) -> Result<Snapshot> {
-    browse_snapshot(path, period, selection, intervals, app_usage_span, false)
+    browse_snapshot(
+        path,
+        period,
+        selection,
+        intervals,
+        app_usage_span,
+        false,
+        None,
+    )
 }
 
-pub fn browse_parent(path: &Path, period: Range, intervals: &[Range]) -> Result<Snapshot> {
-    browse_snapshot(path, Some(period), Selection::All, intervals, None, true)
+pub fn browse_parent(
+    path: &Path,
+    period: Range,
+    intervals: &[Range],
+    calendar_interface: Option<&str>,
+) -> Result<Snapshot> {
+    browse_snapshot(
+        path,
+        Some(period),
+        Selection::All,
+        intervals,
+        None,
+        true,
+        calendar_interface,
+    )
 }
 
 fn browse_snapshot(
@@ -798,6 +956,7 @@ fn browse_snapshot(
     intervals: &[Range],
     app_usage_span: Option<i64>,
     include_parent_interfaces: bool,
+    calendar_interface: Option<&str>,
 ) -> Result<Snapshot> {
     if intervals.len() > 31 || intervals.windows(2).any(|pair| pair[0].to != pair[1].from) {
         return Err(io::Error::new(
@@ -851,9 +1010,13 @@ fn browse_snapshot(
     };
     let mut parent_interfaces = BTreeMap::new();
     if include_parent_interfaces {
-        for name in &interfaces {
+        for name in interfaces
+            .iter()
+            .map(String::as_str)
+            .chain(calendar_interface.filter(|name| grouped(name)))
+        {
             if let Some(bytes) = interface_totals(&view, range.from, range.to, name)? {
-                parent_interfaces.insert(name.clone(), bytes);
+                parent_interfaces.insert(name.to_owned(), bytes);
             }
         }
     }
@@ -896,11 +1059,15 @@ fn browse_snapshot(
         calendar_buckets(
             &view,
             intervals,
-            interface,
+            calendar_interface.or(interface),
             filter,
             app,
             remote,
-            &filter_sql,
+            if matches!(selection, Selection::All) {
+                ""
+            } else {
+                &filter_sql
+            },
         )?
     };
     let full_history =
@@ -935,12 +1102,13 @@ fn browse_snapshot(
     };
     let mut statement;
     let (rows, interface_totals) = if let Some(name) = interface {
-        statement = view.prepare(
+        let filter = interface_filter(&view, name, "?4")?;
+        statement = view.prepare(&format!(
             "SELECT ?1 + (sampled_at - ?1) / ?3 * ?3 AS bucket, SUM(received), SUM(sent)
              FROM interface_usage
-             WHERE sampled_at >= ?1 AND sampled_at < ?2 AND interface = ?4
-             GROUP BY bucket ORDER BY bucket",
-        )?;
+             WHERE sampled_at >= ?1 AND sampled_at < ?2 AND {filter}
+             GROUP BY bucket ORDER BY bucket"
+        ))?;
         (
             statement.query(params![range.from, range.to, bucket_seconds, name])?,
             interface_totals(&view, range.from, range.to, name)?,
@@ -1332,7 +1500,7 @@ mod tests {
                     (1200, Some(61), Some(73)),
                 ]
             );
-            let parent = browse_parent(&path, Range::new(300, 1500)?, &intervals)?;
+            let parent = browse_parent(&path, Range::new(300, 1500)?, &intervals, None)?;
             assert_eq!(
                 counts(&parent.calendar),
                 [
@@ -1340,6 +1508,10 @@ mod tests {
                     (600, Some(1096), Some(216)),
                     (1200, Some(0), None),
                 ]
+            );
+            assert_eq!(
+                counts(&global_calendar(&path, &intervals)?),
+                counts(&parent.calendar),
             );
             assert_eq!(
                 parent.parent_interfaces["test0"],
@@ -1352,6 +1524,48 @@ mod tests {
         })();
         std::fs::remove_file(path)?;
         result
+    }
+
+    #[test]
+    fn adapter_selections_share_history_calendar_and_rate() -> Result<()> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!(
+            "traffic-adapters-{}-{nonce}.db",
+            std::process::id()
+        ));
+        let recorder = Recorder::open(&path)?;
+        recorder.db.execute_batch(
+            "INSERT INTO interface_usage VALUES
+          (10,'wifi0',100,10,1000000000,'/wifi'),
+          (11,'wifi0',20,2,1000000000,'/wifi'),
+          (11,'eth0',30,3,1000000000,'/ethernet'),
+          (11,'vpn0',12,1,1000000000,NULL),
+          (12,'eth0',40,4,1000000000,'/ethernet')",
+        )?;
+        let range = Range::new(10, 13)?;
+        for (name, total, live) in [
+            (SYSTEM_TRAFFIC, 190, 50),
+            ("Custom:/wifi wifi0 vpn0", 132, 32),
+            ("Custom:/ethernet", 70, 30),
+        ] {
+            let detail = browse(&path, Some(range), Selection::Interface(name))?;
+            assert_eq!(detail.interface_totals.unwrap().received, Some(total));
+            let parent = browse_parent(&path, range, &[range], Some(name))?;
+            assert_eq!(parent.calendar[0].bytes.received, Some(total));
+            assert_eq!(parent.parent_interfaces[name].received, Some(total));
+            assert_eq!(
+                interface_calendar(&path, &[range], name)?[0].bytes.received,
+                Some(total)
+            );
+            let (bytes, elapsed) = recent_interface_sample(&path, name, 11)?.unwrap();
+            assert_eq!(
+                (bytes.received, elapsed),
+                (Some(live), Duration::from_secs(1))
+            );
+        }
+        drop(recorder);
+        std::fs::remove_file(path)?;
+        Ok(())
     }
 
     #[test]

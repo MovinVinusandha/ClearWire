@@ -21,6 +21,7 @@ mkdir -p "$stage/debian"
 npm --prefix desktop ci
 cargo build --release --locked --target-dir "$repo/target"
 npm --prefix desktop run tauri build -- --no-bundle -- --locked
+node desktop/build-gnome-panel.mjs "$stage/clearwire-panel@traffic-monitor"
 
 sed 's|^ExecStart=.*|ExecStart=/usr/bin/traffic-monitor record|' \
     systemd/traffic-monitor.service > "$stage/traffic-monitor.service"
@@ -34,6 +35,11 @@ shlib_deps=$(
 node - "$stage" "$repo" "$version" "${shlib_deps#shlibs:Depends=}" <<'JS'
 const fs = require("node:fs");
 const [stage, repo, version, dependencies] = process.argv.slice(2);
+const extension = "clearwire-panel@traffic-monitor";
+const extensionFiles = Object.fromEntries(fs.readdirSync(stage + "/" + extension).map((file) => [
+  "/usr/share/gnome-shell/extensions/" + extension + "/" + file,
+  stage + "/" + extension + "/" + file,
+]));
 const config = {
   version,
   bundle: {
@@ -52,6 +58,7 @@ const config = {
         ],
         recommends: ["dbus-user-session"],
         files: {
+          ...extensionFiles,
           "/usr/bin/traffic-monitor": repo + "/target/release/traffic-monitor",
           "/usr/lib/systemd/user/traffic-monitor.service": stage + "/traffic-monitor.service",
         },

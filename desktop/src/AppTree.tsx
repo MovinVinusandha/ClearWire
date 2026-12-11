@@ -6,6 +6,8 @@ import { connectionTree, visibleConnections, type ConnectionNode, type Grouping 
 
 type Node = Omit<ConnectionNode, "target" | "bytes"> & Pick<Partial<ConnectionNode>, "target" | "bytes">;
 type Props = {
+  networkSource: string | null;
+  networkLabel?: string;
   destinations: Destination[];
   applications: AppLabels;
   interfaces: string[];
@@ -22,7 +24,7 @@ type Props = {
   footer: ReactNode;
 };
 
-export function AppTree({ destinations, applications, interfaces, interfaceTotals, selection, grouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
+export function AppTree({ networkSource, networkLabel, destinations, applications, interfaces, interfaceTotals, selection, grouping, expanded, onToggle, onSelect, toolbar, footer, search, onSearch, reveal }: Props) {
   const tree = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("all");
   const [focused, setFocused] = useState<{ grouping: Grouping; target?: Target }>();
@@ -43,6 +45,14 @@ export function AppTree({ destinations, applications, interfaces, interfaceTotal
   const isOpen = (key: string) => Boolean(term) || expanded.has(key);
   const names = interfaces.filter((name) => name.toLocaleLowerCase().includes(term));
   const nodes: Node[] = [];
+  if (networkSource) {
+    const label = networkLabel || (networkSource.startsWith("Custom:") ? "Custom adapters" : networkSource);
+    if (label.toLocaleLowerCase().includes(term)) {
+      const target: Target = { kind: "interface", name: networkSource };
+      nodes.push({ target, key: targetKey(target), parent: null, level: 1, children: false,
+        label, icon: "adapter", bytes: interfaceTotals[networkSource] });
+    }
+  }
   if (names.length) {
     nodes.push({ key: "interfaces", parent: null, level: 1, children: true, label: "Interfaces", icon: "adapter" });
     if (isOpen("interfaces")) {

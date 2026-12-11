@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Keep all recorded apps visible alongside the selected adapter and label the separate app view All adapters.
+
+- Show the current network in the sidebar and panel menu, and show individual adapter rows only for the Custom selection.
+
+- Add a saved Main interface mode that follows the preferred Wi-Fi or Ethernet default route in the desktop and panel.
+
+- Show Wi-Fi and Ethernet adapters in the desktop sidebar and Custom adapters settings.
+
+- Default the desktop and panel to combined Wi-Fi and Ethernet traffic. Share a custom selection of adapter groups and individual links across both views, including recorded history.
+
+- Record interface counters about once a second, including idle samples. Choose an interface in the panel to see its measured speed and combined usage for the selected calendar period.
+
+- Simplify the GNOME panel label, add a combined upload and download rate, and make the menu totals read-only.
+
+- Add an opt-in GNOME panel indicator with upload and download rates and an anchored five-minute traffic menu. The menu shows the main calendar’s exact global Sent and Received totals, and the chosen calendar period persists across launches. Closing the main window leaves the registered indicator available.
+
 - Remove the divider below sidebar Search and suppress the browser context menu in desktop windows.
 
 - Move grouping beside Settings and open its menu below the icon. Soften the range navigator outline and use the system time zone in desktop displays. Summary uses decimal byte units, roomier totals, and aligned executable paths.

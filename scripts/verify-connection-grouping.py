@@ -177,8 +177,6 @@ def exercise(app, db):
         capture(app, grouping)
         print(grouping, "partitioned rows", len(rows), "root", ROOT_TOTAL, flush=True)
     assert [2, "Unknown domain", 2626, 231] in rows
-    click(app, "fixture0", 2)
-    summary(app, (10000, 20000))
     click(app, "All connections", 1)
     summary(app, ROOT_TOTAL)
     click(app, "shared.example.org", 2)
@@ -359,7 +357,8 @@ def main():
             connection.execute("ALTER TABLE app_usage ADD COLUMN executable TEXT")
             connection.execute("ALTER TABLE app_usage ADD COLUMN transport INTEGER")
             connection.executemany(INSERT, [(START + offset, *rest) for offset, *rest in DATA])
-            connection.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 10000, 20000)", (START,))
+            connection.execute("ALTER TABLE interface_usage ADD COLUMN link_class TEXT")
+            connection.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 10000, 20000, '/ethernet')", (START,))
         geo = work / "data/io.traffic-monitor.desktop"
         geo.mkdir(parents=True)
         (geo / "dbip-country-lite.csv").write_text("192.0.2.10,192.0.2.10,DE\n192.0.2.11,192.0.2.11,JP\n")

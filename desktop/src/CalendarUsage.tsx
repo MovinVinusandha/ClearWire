@@ -16,6 +16,24 @@ type Props = {
   onDetail: (period: Period) => void;
 };
 
+export function CalendarTotals({ data, inspectable }: { data?: Bucket[]; inspectable?: boolean }) {
+  const totals = sumBytes(data ?? []);
+  return (
+    <dl className="source-totals" aria-label="Recorded usage for the calendar period">
+      {directions.map((key) => (
+        <div className={key} key={key}>
+          <dt className="series"><Icon name={key} />{directionLabel[key]}</dt>
+          <dd title={totals[key] !== null ? exactBytes(totals[key]) : data?.length ? "Unavailable" : undefined}
+            tabIndex={inspectable ? 0 : undefined}
+            aria-label={inspectable ? exactBytes(totals[key]) : undefined}>
+            {totals[key] === null ? "—" : usageBytes(totals[key])}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: Props) {
   const [roving, setRoving] = useState<number>();
   const [hovered, setHovered] = useState<number>();
@@ -26,7 +44,6 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
   const inspected = columns.find((column) => column.from === (hovered ?? focused));
   const inspectedAnchor = inspected ? (columns.indexOf(inspected) + .5) / columns.length : undefined;
   const byStart = new Map(data?.map((bucket) => [bucket.from, bucket]));
-  const totals = sumBytes(data ?? []);
   const peak = Math.max(1, ...(data ?? []).flatMap((row) => directions.map((direction) => Number(row[direction] ?? 0))));
   const inspectedBucket = inspected && byStart.get(inspected.from);
   const inspectedTime = inspected && localIntervalText(inspected);
@@ -39,16 +56,7 @@ export function CalendarUsage({ scale, now, columns, data, detail, onDetail }: P
           setFocused(undefined);
         }
       }}>
-      <dl className="source-totals" aria-label="Recorded usage for the calendar period">
-        {directions.map((key) => (
-          <div className={key} key={key}>
-            <dt className="series"><Icon name={key} />{directionLabel[key]}</dt>
-            <dd title={totals[key] !== null ? exactBytes(totals[key]) : data?.length ? "Unavailable" : undefined}>
-              {totals[key] === null ? "—" : usageBytes(totals[key])}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <CalendarTotals data={data} />
       <div className="calendar-columns" data-scale={scale} role="group"
         onPointerLeave={() => setHovered(undefined)}
         aria-label="Usage intervals. Use arrow keys to inspect and Enter to select."

@@ -12,6 +12,7 @@ mod geolocation;
 mod labels;
 mod map_input;
 mod owner;
+mod panel;
 mod recording;
 mod storage;
 
@@ -144,6 +145,7 @@ struct History {
     applications: HashMap<String, labels::AppLabel>,
     geolocation: Option<geolocation::DatabaseStatus>,
     interfaces: Vec<String>,
+    source_label: String,
     interface_totals: Option<ByteCounts>,
     parent_interfaces: HashMap<String, ByteCounts>,
     bucket_seconds: i64,
@@ -267,7 +269,13 @@ fn read(
         .collect::<Result<Vec<_>, _>>()
         .map_err(ReadError::from_error)?;
     let snapshot = match period {
-        Some(range) if parent_scope => history::browse_parent(&path, range, &calendar),
+        Some(range) if parent_scope => {
+            let interface = match selection {
+                Selection::Interface(name) => Some(name),
+                _ => None,
+            };
+            history::browse_parent(&path, range, &calendar, interface)
+        }
         _ => history::browse_timeline(&path, period, selection, &calendar, app_usage_span),
     }
     .map_err(ReadError::from_error)?;
@@ -281,11 +289,16 @@ fn read(
             "timestamp outside the supported UTC date range",
         ));
     }
+    let source = match &target {
+        Target::Interface { name } if parent_scope => Some(name.as_str()),
+        _ => None,
+    };
     Ok(History {
         path: label,
         bounds: snapshot.bounds.map(Period::from),
         period: snapshot.period.map(Period::from),
-        interfaces: snapshot.interfaces,
+        interfaces: source.map_or_else(Vec::new, |name| panel::custom_interfaces(&path, name)),
+        source_label: panel::source_label(source),
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
         parent_interfaces: snapshot
             .parent_interfaces
@@ -399,11 +412,31 @@ async fn open_settings(
     app: tauri::AppHandle,
     settings: tauri::State<'_, SettingsWindow>,
 ) -> Result<(), String> {
+    show_settings(app, settings, String::new()).await
+}
+
+fn present_window(window: &tauri::WebviewWindow, token: &str) -> tauri::Result<()> {
+    let gtk = window.gtk_window()?;
+    if !token.is_empty() {
+        gtk.set_startup_id(token);
+    }
+    gtk.present();
+    Ok(())
+}
+
+async fn show_settings(
+    app: tauri::AppHandle,
+    settings: tauri::State<'_, SettingsWindow>,
+    token: String,
+) -> Result<(), String> {
     // Serialize creation outside the synchronous IPC callback on Linux.
     let _guard = settings.0.lock().map_err(|error| error.to_string())?;
     if let Some(window) = app.get_webview_window("settings") {
-        window.unminimize().map_err(|error| error.to_string())?;
-        return window.set_focus().map_err(|error| error.to_string());
+        return app
+            .run_on_main_thread(move || {
+                let _ = present_window(&window, &token);
+            })
+            .map_err(|error| error.to_string());
     }
     let window = tauri::WebviewWindowBuilder::new(
         &app,
@@ -420,7 +453,8 @@ async fn open_settings(
     .map_err(|error| error.to_string())?;
     let (send, receive) = mpsc::sync_channel(1);
     app.run_on_main_thread(move || {
-        let _ = send.send(show_framed_window(&window));
+        let _ =
+            send.send(show_framed_window(&window).and_then(|()| present_window(&window, &token)));
     })
     .map_err(|error| error.to_string())?;
     receive
@@ -444,7 +478,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(map_input::MapInput::default())
         .manage(SettingsWindow::default())
+        .manage(panel::Panel::default())
         .setup(|app| {
+            panel::setup(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 map_input::connect(window.clone())?;
                 show_framed_window(&window)?;
@@ -457,6 +493,8 @@ fn main() {
             read_history,
             owner::inspect_owner,
             open_settings,
+            panel::panel_settings,
+            panel::panel_context,
             locate_device,
             map_input::set_map_bounds,
             recording::recording,
@@ -467,6 +505,14 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("could not build Traffic Monitor")
         .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                if app.state::<panel::Panel>().keeps_running() {
+                    api.prevent_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<Mutex<recording::Recording>>()
                     .lock()

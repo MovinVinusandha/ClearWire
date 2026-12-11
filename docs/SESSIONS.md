@@ -541,3 +541,69 @@ Removed the divider below sidebar Search and suppressed the default WebKit conte
 ## 2026-12-04 · Group by menu placement
 
 Anchored the popup beneath its toolbar button and kept it inside the left window edge when space is tight. The locked production build and diff checks passed. WebKit/X11 measured a 4 px gap and aligned right edges at 1360 px and 700 px window widths. Next, verify the clamped placement with the Map toolbar open at minimum width.
+
+## 2026-12-04 · Linux panel traffic overview
+
+Added saved AppIndicator preferences and a reusable compact traffic window. Panel speeds use five elapsed seconds of recorded global application bytes. The mirrored graph keeps five minutes of five-second buckets and leaves gaps for unrecorded intervals. The popup and sidebar share local calendar resolution, interval aggregation, and decimal totals. A narrowed or paused detail frame can stay on an earlier hour while the parent calendar advances.
+
+On Fedora 45 GNOME Shell 51.1 Wayland with AppIndicator and KStatusNotifierItem Support v66, a synthetic indicator displayed changing rates and a native middle-click opened its test window. The production fixture matched 3,050 B sent and 7,150 B received in both hour views while App A's five-minute detail showed 100 B sent and 600 B received. Both yesterday views matched at 1,301 B sent and 1,829 B received while current samples appeared at the live edge. Native panel captures show 24 KB/s upload, 1.8 MB/s download, and both together. A native middle-click opened the production window in light and dark themes. The compositor placed it independently of the indicator. The fixture also covered Tab and Escape, repeat opens, missing and unreadable database recovery, and idle, stopped, and resumed recording. A real recorder in a private loopback namespace supplied live traffic and retained its database lock when the UI quit. A fresh process restored yesterday and the enabled panel preference. Closing its only window left the indicator usable. See the [panel review images](../target/panel-review).
+
+Root and desktop formatting, Clippy, 16 root and nine desktop Rust tests, calendar tests, TypeScript, the locked production build, the WebKit/X11 calendar and navigator fixture, packaging script syntax, and diff checks passed. The preview build stopped at its Ubuntu 24.04 guard on Fedora, and no Ubuntu preview was installed in this session. Next, build the package on Ubuntu 24.04 and repeat the native label, activation, and recorder service checks with Ubuntu AppIndicators.
+
+## 2026-12-04 · Anchor the traffic menu to GNOME’s top bar
+
+Replaced the standalone GTK overview window with a GNOME Shell panel button and native popup menu. A left-click opens the mirrored graph, current calendar totals and actions below the rates. Escape or a click outside dismisses it. The desktop retains the selected parent period and serves read-only traffic data over the session bus. The extension reuses the desktop calendar and byte formatting. The Ubuntu preview packaging now includes the extension, and the source build can generate a standalone extension ZIP.
+
+An isolated Fedora 45 GNOME Shell 51.1 Wayland session verified the native left-click position, Escape, reopening and the Settings action. The D-Bus accounting fixture matched 3,050 B sent and 7,150 B received for the hour and 1,301 B sent and 1,829 B received for yesterday while the graph received a live sample. Rust formatting, Clippy and all 25 Rust tests passed, along with TypeScript, calendar tests, the release desktop build, extension packaging and diff checks. The Ubuntu 24.04 package script passed its syntax check and stopped at its Fedora host guard. Next, install the preview on Ubuntu 24.04 and verify the bundled extension in its GNOME session.
+
+## 2026-12-05 · Simplify panel rates and totals
+
+Removed the extra network icon, switched to diagonal upload and download arrows, added an icon-free Combined rate and made the menu totals read-only. Combined adds the two rates before formatting when both directions are available. Desktop formatting, Clippy, all 10 desktop tests, TypeScript, calendar tests, the release build, extension packaging and the four-mode D-Bus fixture passed. Installed extension version 2 in the regular session. Next, sign out and back in to check the revised label and totals in the running Shell.
+
+## 2026-12-05 · Measured interface rates and usage
+
+Recorded interface deltas about once a second with measured monotonic intervals and explicit idle samples. Added a saved panel traffic source for a single interface. Its panel rate uses the latest measured sample and its menu shows sent, received and combined calendar totals. The application source remains available. Older interface totals still read before migration, and measured live rates require the updated recorder.
+
+Root and desktop formatting, Clippy, all 26 Rust tests, TypeScript, both release builds, extension packaging and the D-Bus fixture passed. The fixture verified 200 B/s sent and 1 KB/s received from a 1.25-second interval, with separate calendar totals. A real private loopback run recorded 65,792 B in each direction for 64 UDP packets and retained the surrounding zero samples. Installed extension version 3. Next, reload it at the next GNOME login and compare an active physical interface against its Linux counters. Physical-interface and VPN behavior were not exercised in this session.
+
+## 2026-12-08 · Default to system network traffic
+
+The desktop and panel default to Linux interface counters using GNOME System Monitor’s address and loopback rules. Settings can choose recorded applications or a specific interface. The setting also selects the main calendar source, and tree selections scope the chart and Summary. The recorder saves system samples using the measured interval and baselines new interfaces. Aggregate history starts with the updated recorder.
+
+Root and desktop formatting, Clippy, 27 Rust tests, TypeScript, calendar tests, both release builds, the panel fixture, the X11 timeline fixture and diff checks passed. An isolated network namespace showed system counters matching the addressed virtual interface and excluding the unaddressed peer and loopback. Next, compare a physical adapter live with GNOME System Monitor after launching the updated desktop and recorder.
+
+## 2026-12-08 · Shared automatic and custom adapter selection
+
+The recorder saves each adapter’s Wi-Fi or Ethernet class with its measured byte delta. The desktop and top bar default to the union of both groups. Custom selections combine groups and named adapters, including disconnected adapters with history. Overlapping selections count a row once. Older rows remain available by name.
+
+Both release builds, TypeScript, both Clippy checks, 27 Rust tests and the WebKit/X11 panel integration fixture passed. Synthetic samples covered Wi-Fi alone, simultaneous Ethernet and Wi-Fi, Ethernet alone, and overlapping custom choices. A release recorder in a private namespace recorded measured loopback samples outside the automatic groups. Next, compare both physical links during a real Wi-Fi-to-Ethernet handoff.
+
+## 2026-12-08 · Show external network adapters
+
+The sidebar and Custom adapters settings list current Wi-Fi and Ethernet adapters and previously recorded adapters classified as Wi-Fi or Ethernet. Existing selections drop hidden entries and fall back to Automatic when all selected entries are hidden.
+
+The desktop release build, TypeScript, Clippy, 27 Rust tests and the X11 panel fixture passed. The fixture verified that an unclassified interface was hidden and a recorded Wi-Fi adapter still worked in Custom. Next, check the list with a physical Ethernet adapter connected.
+
+## 2026-12-08 · Follow the main network interface
+
+Main interface is the default for new setups. The recorder stores the delta from the preferred Wi-Fi or Ethernet default route with each sample. It checks the lowest-metric eligible IPv4 route and falls back to IPv6. Automatic and Custom remain available in the shared desktop and panel settings.
+
+Both release builds, TypeScript, Clippy, 28 Rust tests and the X11 panel fixture passed. Three live recorder samples matched the underlying physical adapter counters. The route test covered a preferred adapter change and IPv6 fallback. Next, verify a live Wi-Fi-to-Ethernet handoff. Main interface history begins with the updated recorder.
+
+## 2026-12-08 · Show only the selected network scope
+
+The sidebar and panel menu share the current adapter label. Main interface and Automatic show one summary row, Custom exposes only the chosen adapters, and Recorded applications shows the connection tree. The selected history scope remains stable when the current interface name changes. The recorder continues sampling adapters independently of the display selection.
+
+The desktop release build, TypeScript, Clippy, 28 Rust tests, X11 panel fixture and X11 timeline fixture passed. The connection-grouping fixture stopped at its reference to the removed period input. Next, update that fixture to use the current calendar controls and verify the displayed label during a physical adapter handoff.
+
+## 2026-12-08 · Filter applications by adapter selection
+
+TCP polling records the adapter when a socket's local address uniquely identifies an interface. Main interface, Automatic and Custom filter the application tree, App Usage, connection details and map. Selecting a named adapter shares that scope with the calendar and panel. Summary shows adapter totals and the estimated remainder beyond named application traffic.
+
+Both release builds, formatting, Clippy, 28 Rust tests, TypeScript, the X11 panel fixture and the X11 timeline fixture passed. A controlled 4,096-byte TCP transfer spanning samples matched loopback application counters in both directions. The optional flow collector does not supply adapter tags, short-lived flows can escape polling, and older app history has no adapter tags. Next, compare simultaneous physical adapter traffic and validate routed and tunneled cases before treating the local address as a packet path.
+
+## 2026-12-08 · Keep app usage separate from adapter totals
+
+Reverted the per-adapter application filter and recorder tags. Existing databases retain their recorded rows. The selected adapter supplies network totals, while App Usage and All connections show recorded traffic across all adapters. Opening App Usage from an adapter row leaves the top-bar source selected.
+
+Both release builds, TypeScript, Clippy, 28 Rust tests and the X11 panel fixture passed. The fixture verified that all apps remain visible during adapter monitoring and that entering App Usage preserves the top-bar source.

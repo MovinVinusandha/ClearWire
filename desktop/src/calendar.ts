@@ -57,6 +57,11 @@ export function calendarColumns(scale: CalendarScale, from: number): Period[] {
   return columns;
 }
 
+export function elapsedCalendarColumns(columns: Period[], period: Period): Period[] {
+  return columns.filter(({ from }) => from < period.to)
+    .map(({ from, to }) => ({ from, to: Math.min(to, period.to) }));
+}
+
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 const yearLabel = new Intl.DateTimeFormat(undefined, { year: "numeric" });

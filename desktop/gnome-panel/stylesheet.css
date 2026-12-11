@@ -1,0 +1,24 @@
+.clearwire-menu .popup-menu-content { border-radius: 17px; min-width: 300px; }
+.clearwire-menu .clearwire-content-item { padding: 7px 12px 3px; }
+.clearwire-stack { spacing: 10px; }
+.clearwire-heading { font-weight: bold; }
+.clearwire-chart {
+    background-color: rgba(125, 139, 156, 0.12);
+    border-radius: 8px;
+    padding: 8px 9px;
+    spacing: 5px;
+}
+.clearwire-plot { height: 96px; }
+.clearwire-axis { font-size: 0.88em; }
+.clearwire-menu .clearwire-totals-item { padding: 4px 12px; spacing: 7px; }
+.clearwire-sent, .clearwire-received { padding: 5px 8px; border-radius: 6px; }
+.clearwire-sent { background-color: rgba(189, 117, 206, 0.24); }
+.clearwire-received { background-color: rgba(90, 165, 219, 0.24); }
+.clearwire-menu.clearwire-light .popup-menu-content { background-color: #f6f8fa; color: #24292f; }
+.clearwire-menu.clearwire-dark .popup-menu-content { background-color: #202428; color: #ebedef; }
+.clearwire-menu.clearwire-light .popup-menu-item { color: #24292f; }
+.clearwire-menu.clearwire-dark .popup-menu-item { color: #ebedef; }
+.clearwire-menu.clearwire-light .popup-menu-item:hover,
+.clearwire-menu.clearwire-light .popup-menu-item:focus { background-color: #dce5ed; }
+.clearwire-menu.clearwire-dark .popup-menu-item:hover,
+.clearwire-menu.clearwire-dark .popup-menu-item:focus { background-color: #353f49; }

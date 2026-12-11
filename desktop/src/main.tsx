@@ -10,8 +10,10 @@ import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { groupingKey, groupings, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
 import { AppUsageChart } from "./AppUsageChart";
+import { mainInterface, trafficSourceKey, type PanelStatus } from "./PanelSettings";
 import { CalendarUsage } from "./CalendarUsage";
-import { calendarColumns, calendarLabel, calendarScales, calendarStart, samePeriod, scaleName,
+import { calendarAnchor, calendarFrame, calendarKey, calendarRequest, readCalendar } from "./calendarSelection";
+import { calendarLabel, calendarScales, calendarStart, samePeriod, scaleName,
   type CalendarScale } from "./calendar";
 import { DestinationMap, groupDestinations, MapInspector, originKey, readOrigin, type Navigation } from "./DestinationMap";
 import {
@@ -209,44 +211,76 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
   );
 }
 
+function sourceTarget(name: string | null): Target {
+  return name ? { kind: "interface", name } : ALL;
+}
+
 function App() {
-  const [{ target, filter }, setScope] = useState({ target: ALL, filter: ALL });
+  const [calendarSource, setCalendarSource] = useState<string | null>(mainInterface);
+  const [{ target, filter }, setScope] = useState(() => {
+    const target = sourceTarget(mainInterface);
+    return { target, filter: target };
+  });
+  useEffect(() => {
+    let active = true;
+    void invoke<PanelStatus>("panel_settings").then(({ preferences }) => {
+      if (!active) return;
+      setCalendarSource(preferences.interface);
+      setScope((current) => {
+        if (targetKey(current.target) !== targetKey(sourceTarget(mainInterface))) return current;
+        const target = sourceTarget(preferences.interface);
+        return { target, filter: target };
+      });
+    }).catch(console.error);
+    function sync(event: StorageEvent) {
+      if (event.key !== trafficSourceKey) return;
+      const target = sourceTarget(event.newValue);
+      setCalendarSource(event.newValue || null);
+      setScope({ target, filter: target });
+      setPaused(undefined);
+    }
+    window.addEventListener("storage", sync);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   function setTarget(next: Target) {
     setScope(({ filter }) => ({ target: next, filter: targetKey(filter) === targetKey(next) ? filter : next }));
   }
   const [grouping, setGrouping] = useState(readGrouping);
   const groupingTrigger = useRef<HTMLButtonElement>(null);
-  const [detail, setDetail] = useState<DetailRange | null>(null);
-  const [paused, setPaused] = useState<{ parentFrom: number; period: Period;
+  const [detail, setDetail] = useState<(DetailRange & { parentFrom: number }) | null>(null);
+  const [paused, setPaused] = useState<{ parent: Period; period: Period;
     frame?: { data: History; target: Target; appUsageSpan: number | null } }>();
   const [view, setView] = useState<"speed" | "usage" | "map">("speed");
   const usageColors = useRef(new Map<string, number>());
   const appViewAvailable = target.kind !== "interface";
   const showUsage = view === "usage" && appViewAvailable;
   const showMap = view === "map" && appViewAvailable;
-  const [calendar, setCalendar] = useState<{ scale: CalendarScale; anchor: number | null }>({
-    scale: "hour", anchor: null,
-  });
+  const [calendar, setCalendar] = useState(readCalendar);
+  useEffect(() => {
+    void invoke("panel_context", { calendar }).catch(console.error);
+  }, [calendar]);
   const [now, setNow] = useState(clock);
   useEffect(() => {
     const timer = setInterval(() => setNow(clock()), 1000);
     return () => clearInterval(timer);
   }, []);
   const currentStart = calendarStart(calendar.scale, now);
-  const parentStart = calendar.anchor ?? paused?.parentFrom ?? currentStart;
-  const columns = useMemo(() => calendarColumns(calendar.scale, parentStart), [calendar.scale, parentStart]);
-  const parent = useMemo(() => ({ from: parentStart, to: columns[columns.length - 1].to }), [parentStart, columns]);
+  const parentStart = calendarAnchor(calendar, now);
+  const { columns, parent } = useMemo(() => calendarFrame(calendar.scale, parentStart), [calendar.scale, parentStart]);
   const available = availablePeriod(parent, now);
-  const visibleDetail = paused?.period ?? detailPeriod(available, detail);
+  const detailParent = useMemo(() => detail && !detail.follow && detail.parentFrom !== parent.from
+    ? calendarFrame(calendar.scale, detail.parentFrom).parent : parent, [calendar.scale, parent, detail]);
+  const navigatorParent = availablePeriod(paused?.parent ?? detailParent, now);
+  const visibleDetail = paused?.period ?? detailPeriod(navigatorParent, detail);
   const appUsageSpan = showUsage ? detail ? (detail.follow ? detail.period.to - detail.period.from : 0)
     : parent.to - parent.from : null;
-  const readParent = useMemo(() => () => {
-    const period = availablePeriod(parent, clock());
-    return { period, target: ALL, parentScope: true, appUsageSpan: null,
-      calendar: columns.filter(({ from }) => from < period.to)
-        .map(({ from, to }) => ({ from, to: Math.min(to, period.to) })) };
-  }, [columns, parent]);
-  const detailScope = useMemo(() => ({ parent, detail, pausedPeriod: paused?.period }), [parent, detail, paused?.period]);
+  const readParent = useMemo(() => () => ({
+    ...calendarRequest(parent, columns), target: sourceTarget(calendarSource),
+  }), [columns, parent, calendarSource]);
+  const detailScope = useMemo(() => ({ parent: detailParent, detail, pausedPeriod: paused?.period }), [detailParent, detail, paused?.period]);
   const readDetail = useMemo(() => () => ({
     period: detailScope.pausedPeriod ?? detailPeriod(availablePeriod(detailScope.parent, clock()), detailScope.detail),
     target: filter, calendar: [], appUsageSpan,
@@ -299,7 +333,7 @@ function App() {
     disabled: !history?.period && !paused,
     onToggle: () => {
       if (paused) setPaused(undefined);
-      else if (history?.period) setPaused({ parentFrom: parent.from, period: history.period,
+      else if (history?.period) setPaused({ parent: detailParent, period: history.period,
         frame: { data: history, target: filter, appUsageSpan } });
     },
   };
@@ -336,6 +370,12 @@ function App() {
     setTarget(next);
   }
 
+  function openAppView(next: "usage" | "map") {
+    if (target.kind === "interface") select(ALL);
+    setNavigation(undefined);
+    setView(next);
+  }
+
   function changeGrouping(next: Grouping) {
     setGrouping(next);
     localStorage.setItem(groupingKey, next);
@@ -366,9 +406,8 @@ function App() {
   }
 
   function resetDetail() {
-    setCalendar({ scale: calendar.scale, anchor: parent.from === currentStart ? null : parent.from });
     setDetail(null);
-    if (paused) setPaused({ parentFrom: parent.from, period: availablePeriod(parent, clock()) });
+    if (paused) setPaused({ parent, period: available });
   }
 
   function changeDetail(period: Period, reference: Period, attach = true) {
@@ -377,20 +416,26 @@ function App() {
       resetDetail();
       return;
     }
-    setCalendar({ scale: calendar.scale, anchor: follow ? null : reference.from });
-    setDetail({ period, follow });
-    if (paused) setPaused({ parentFrom: reference.from, period });
+    setDetail({ period, follow, parentFrom: reference.from });
+    if (paused) setPaused({ parent: calendarFrame(calendar.scale, reference.from).parent, period });
   }
 
   function changeGraphZoom(period: Period, frame: Period) {
-    changeDetail(period, { from: calendarStart(calendar.scale, frame.from), to: followsNow && !paused ? frame.to : available.to });
+    changeDetail(period, { ...navigatorParent, to: followsNow && !paused ? frame.to : navigatorParent.to });
   }
 
   function chooseCalendar(scale: CalendarScale, time?: number) {
     const current = calendarStart(scale, clock());
     const from = time === undefined ? current : calendarStart(scale, time);
     if (from < 0 || (from === parent.from && scale === calendar.scale)) return;
-    setCalendar({ scale, anchor: from >= current ? null : from });
+    const selection = { scale, anchor: from >= current ? null : from };
+    try {
+      localStorage.setItem(calendarKey, JSON.stringify(selection));
+    } catch {
+      setWindowError("Could not save the calendar period.");
+      return;
+    }
+    setCalendar(selection);
     setDetail(null);
     setPaused(undefined);
   }
@@ -425,7 +470,7 @@ function App() {
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
         <AppTree destinations={parentHistory?.destinations ?? []} applications={parentHistory?.applications ?? {}}
-          interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
+          networkSource={calendarSource} networkLabel={parentHistory?.sourceLabel} interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
           selection={selection} grouping={grouping} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
@@ -478,7 +523,7 @@ function App() {
             </div>
           )}
           footer={(
-            <footer className="source-footer">
+            <footer className="source-footer" aria-label={calendarSource ?? "Recorded applications"}>
               <CalendarUsage scale={calendar.scale} now={now} columns={columns}
                 data={parentHistory?.calendar} detail={detail ? visibleDetail : null} onDetail={chooseColumn} />
               <RangeControls scale={calendar.scale} parent={parent} current={currentStart}
@@ -496,11 +541,10 @@ function App() {
             <div className="chart-mode traffic-view-controls" role="group" aria-label="Traffic view">
               <button type="button" aria-pressed={!showMap && !showUsage}
                 onClick={() => { setNavigation(undefined); setView("speed"); }}>Speed</button>
-              <button type="button" aria-pressed={showUsage} onClick={() => { setNavigation(undefined); setView("usage"); }}
-                disabled={!appViewAvailable}
-                title={appViewAvailable ? undefined : "Interface counters do not identify applications"}>App Usage</button>
-              <button type="button" aria-pressed={showMap} onClick={() => setView("map")} disabled={!appViewAvailable}
-                title={appViewAvailable ? undefined : "Interface history has no destination breakdown"}>Map</button>
+              <button type="button" aria-pressed={showUsage}
+                onClick={() => openAppView("usage")} title="Recorded app traffic across all adapters">App Usage</button>
+              <button type="button" aria-pressed={showMap}
+                onClick={() => openAppView("map")}>Map</button>
             </div>
             <div className="window-drag" data-tauri-drag-region />
           </div>
@@ -534,6 +578,7 @@ function App() {
               </div>
               <p className="chart-context">
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
+                {calendarSource && selection.kind !== "interface" && <span>All adapters</span>}
                 {graphPeriod && <span title={periodLabel(graphPeriod)}>{periodLabel(graphPeriod)}</span>}
               </p>
               <RecordingControls />
@@ -580,8 +625,8 @@ function App() {
                 <h2>No Recorded Traffic</h2>
               </div>
             )}
-            <RangeNavigator key={calendar.scale} parent={available} detail={visibleDetail}
-              overview={parentHistory} onChange={changeDetail} onReset={resetDetail} />
+            <RangeNavigator key={calendar.scale} parent={navigatorParent} detail={visibleDetail}
+              overview={navigatorParent.from === parent.from ? parentHistory : undefined} onChange={changeDetail} onReset={resetDetail} />
           </>}
         </main>
         <Summary history={history} ranking={history ?? detailRead.previous} totals={history ? currentTotals : undefined}
@@ -602,6 +647,7 @@ document.addEventListener("pointerdown", () => {
   document.documentElement.dataset.input = "pointer";
 }, { capture: true });
 window.addEventListener("storage", syncAppearance);
+const view = new URLSearchParams(window.location.search).get("window");
 createRoot(document.getElementById("root")!).render(
-  new URLSearchParams(window.location.search).get("window") === "settings" ? <Settings /> : <App />,
+  view === "settings" ? <Settings /> : <App />,
 );

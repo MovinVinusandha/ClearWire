@@ -37,6 +37,32 @@ Both the background service and foreground `traffic-monitor record` use the same
 
 The default service records sampled TCP by application and endpoint. Connections that start and finish between samples can be missed. See [enhanced recording](#enable-enhanced-tcp-and-udp-recording) for optional TCP and UDP coverage. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
 
+### Show traffic in the Linux panel
+
+Enable **ClearWire Panel** in the GNOME Extensions app. The Ubuntu preview includes the extension. For a source build, run these commands after installing the desktop's npm dependencies.
+
+```sh
+node desktop/build-gnome-panel.mjs
+gnome-extensions pack target/gnome-extensions/clearwire-panel@traffic-monitor \
+    --extra-source=calendar.js --extra-source=timeRange.js --extra-source=trafficBytes.js \
+    --out-dir=target --force
+gnome-extensions install --force target/clearwire-panel@traffic-monitor.shell-extension.zip
+```
+
+Sign out and back in if GNOME has yet to discover the extension. With ClearWire running, open **Settings → Panel indicator**, enable **Show panel indicator**, and choose **Upload only**, **Download only**, **Both**, or **Combined**. Combined shows one icon-free rate by adding the two directions when both are available. The indicator is off by default and shows both directions the first time you enable it. The choice is saved.
+
+Click the rates in the GNOME top bar to open the native traffic menu below the indicator. Click again, click outside, or press Escape to dismiss it. The extension supports GNOME Shell 45 and later through version 51. The traffic overview is available through this extension on GNOME Wayland and GNOME X11.
+
+**Main interface** is the default for new setups in the main window and panel. The recorder follows the preferred Wi-Fi or Ethernet default route, using IPv4 when available and IPv6 otherwise. This history begins after updating the recorder. **Automatic** adds traffic across all Wi-Fi and Ethernet adapters. VPNs, bridges and loopback are excluded from Automatic. In **Settings → Panel indicator → Network usage**, choose **Custom adapters** to combine all Wi-Fi, all Ethernet, or individual Wi-Fi and Ethernet adapters. Selecting an adapter individually and through its group counts it once. The recorder saves each adapter’s byte counters as deltas about once a second. The panel shows the latest measured speed and the selected calendar period’s usage. Group history starts with the updated recorder. Older samples can still be selected by the name of an available Wi-Fi or Ethernet adapter. The sidebar and panel menu identify the current connection in Main interface mode. Its historical totals include whichever adapter was preferred at the time of each sample. Custom shows the selected adapters individually in the sidebar, alongside their combined total. All connections stays available beside the selected adapter and shows recorded applications across the computer. Its totals are separate from the adapter counters.
+
+**Recorded applications** remains available as a traffic source. It averages global observed application bytes over five seconds, including services and Unattributed. A dash represents an unavailable direction. **Recording stopped** and **Traffic unavailable** describe recorder and database state. Both sources use a five-minute graph with five-second buckets and one scale for both directions. Unrecorded buckets leave gaps. The graph refreshes while the menu is open.
+
+The totals below the graph use the same local calendar period and inclusive-start, exclusive-end boundaries as the main window’s calendar. Application totals match the sidebar Sent and Received strips. Interface totals match the corresponding interface history for that period. The current period moves with the local calendar. An explicitly selected past period stays pinned across restarts. Changing the traffic source in Settings updates the main calendar. Selecting a tree row scopes the center chart and Summary. The Sent and Received figures are read-only.
+
+Closing the main window leaves an enabled indicator running while the GNOME extension is active. Use **Open ClearWire** to reopen the main window, **Settings** to adjust preferences, or **Quit ClearWire** in the panel menu to exit the UI. The independently managed recorder and its login startup setting are preserved.
+
+For a synthetic accounting comparison against a release build, run `/usr/bin/python3 scripts/verify-panel.py` with PyGObject and WebKitWebDriver. The fixture uses temporary preferences and history and checks the D-Bus data read by the menu.
+
 ### Migrate a manually installed recorder
 
 The packaged unit is at `/usr/lib/systemd/user/traffic-monitor.service` and runs `/usr/bin/traffic-monitor record`. An existing user unit, typically at `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/traffic-monitor.service`, takes precedence. User drop-ins can also override the executable or state directory.
@@ -107,7 +133,7 @@ npm --prefix desktop run tauri build -- --no-bundle -- --locked
 ./desktop/src-tauri/target/release/traffic-monitor-desktop
 ```
 
-The window opens the [default recorder database](#record-and-query-local-usage) read-only and opens at **This Hour** on the local clock, with the center timeline ending at the latest displayed second. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
+The window opens the [default recorder database](#record-and-query-local-usage) read-only and defaults to **This Hour** on the local clock, with the center timeline ending at the latest displayed second. Start the [background recorder](#record-in-the-background-on-linux) or run `cargo run --locked -- record` in a terminal. The desktop shows **Recording** even while the network is idle. Closing the window leaves either recorder running. You can keep browsing committed history after recording stops.
 
 The sidebar and detail panes refresh about once a second. The graph or map, Summary, and Top Applications share one detail snapshot. Fixed selections include new commits inside their exact dates.
 

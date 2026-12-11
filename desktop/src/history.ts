@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { ByteCounts } from "./trafficBytes";
+export { decimal, exactBytes, readableBytes, sumBytes, usageBytes, whole, type ByteCounts } from "./trafficBytes";
 
 export type Period = { from: number; to: number };
 type AppLabel = { name: string | null; icon: string | null; desktop_id: string | null;
@@ -22,7 +24,6 @@ export type BareTarget =
   | { kind: "interface"; name: string }
   | { kind: "group"; group: RemoteGroup; application?: Application };
 
-export type ByteCounts = { received: string | null; sent: string | null };
 export type GeoStatus = "ready" | "missing" | "invalid";
 export type Location =
   | { kind: "country"; code: string }
@@ -47,6 +48,7 @@ export type History = {
   applications: AppLabels;
   geolocation: GeoStatus | null;
   interfaces: string[];
+  sourceLabel: string;
   interfaceTotals: ByteCounts | null;
   parentInterfaces: Record<string, ByteCounts>;
   bucketSeconds: number;
@@ -150,7 +152,7 @@ export function targetName(target: Target): string {
     case "all": return "All connections";
     case "app": return appName(target);
     case "endpoint": return target.hostNames?.names.length === 1 ? target.hostNames.names[0] : rawEndpoint(target.remote);
-    case "interface": return `Interface · ${target.name}`;
+    case "interface": return target.name.startsWith("Custom:") ? "Custom adapters" : ["Automatic traffic", "Main interface"].includes(target.name) ? target.name : `Interface · ${target.name}`;
     case "group": return target.application ? `${groupName(target.group)} › ${appName(target.application)}` : groupName(target.group);
   }
 }
@@ -184,24 +186,10 @@ export function byApplication(destinations: Destination[]) {
   return groups;
 }
 
-export function sumBytes(rows: ByteCounts[]): ByteCounts {
-  const total = (direction: keyof ByteCounts) => {
-    let value: bigint | null = null;
-    for (const row of rows) {
-      const bytes = row[direction];
-      if (bytes !== null) value = (value ?? 0n) + BigInt(bytes);
-    }
-    return value?.toString() ?? null;
-  };
-  return { received: total("received"), sent: total("sent") };
-}
-
 export function volume(bytes: ByteCounts) {
   return BigInt(bytes.received ?? 0) + BigInt(bytes.sent ?? 0);
 }
 
-export const whole = new Intl.NumberFormat(undefined, { useGrouping: true });
-export const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const rateDecimal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4, useGrouping: true });
 const smallRate = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 3 });
 export function formatRate(value: number) {
@@ -237,29 +225,6 @@ export function periodLabel(period: Period) {
 export function axisTime(seconds: number, duration: number) {
   const formatter = duration < 86400 ? time : duration < 7 * 86400 ? dateAndMinute : shortDate;
   return formatter.format(seconds * 1000);
-}
-
-export function exactBytes(bytes: string | null) {
-  return bytes === null ? "Unavailable" : `${whole.format(BigInt(bytes))}\u00a0B`;
-}
-
-export function readableBytes(bytes: string | null) {
-  return formatBytes(bytes, 1024, ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]);
-}
-
-export function usageBytes(bytes: string | null) {
-  return formatBytes(bytes, 1000, ["B", "KB", "MB", "GB"]);
-}
-
-function formatBytes(bytes: string | null, base: number, units: string[]) {
-  if (bytes === null) return "Unavailable";
-  let amount = Number(bytes);
-  let unit = 0;
-  while (amount >= base && unit < units.length - 1) {
-    amount /= base;
-    unit++;
-  }
-  return unit === 0 ? exactBytes(bytes) : `${decimal.format(amount)}\u00a0${units[unit]}`;
 }
 
 export function serviceLabel(service: string) {

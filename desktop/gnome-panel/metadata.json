@@ -1,0 +1,7 @@
+{
+  "uuid": "clearwire-panel@traffic-monitor",
+  "name": "ClearWire Panel",
+  "description": "Show ClearWire traffic rates and the traffic menu in the top bar.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 3
+}

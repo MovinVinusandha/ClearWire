@@ -1,7 +1,9 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { DeviceLocation, originKey, readOrigin, saveOrigin } from "./DestinationMap";
 import { WindowClose } from "./WindowClose";
 import { HistoryStorage } from "./HistoryStorage";
+import { PanelSettings } from "./PanelSettings";
 
 const appearanceKey = "traffic-monitor.appearance";
 const appearances = ["System", "Light", "Dark"] as const;
@@ -13,7 +15,9 @@ function readAppearance(): Appearance {
 }
 
 export function syncAppearance() {
-  document.documentElement.dataset.appearance = readAppearance().toLowerCase();
+  const appearance = readAppearance().toLowerCase();
+  document.documentElement.dataset.appearance = appearance;
+  void invoke("panel_context", { appearance }).catch(console.error);
 }
 
 export function Settings() {
@@ -60,6 +64,7 @@ export function Settings() {
           </fieldset>
           {error && <p className="recording-error" role="alert">{error}</p>}
         </section>
+        <PanelSettings />
         <DeviceLocation origin={origin} onChange={(value) => { saveOrigin(value); setOrigin(value); }} />
         <HistoryStorage />
       </main>

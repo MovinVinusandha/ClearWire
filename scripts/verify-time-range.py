@@ -179,11 +179,6 @@ def exercise(app, path):
     assert snapshot(app) == expected
     tree(app, "All connections")
     totals(app, 410, 820)
-    tree(app, "Interfaces", "expand")
-    assert snapshot(app)["rows"]["fixture0"] == [20000, 10000]
-    tree(app, "fixture0")
-    totals(app, 20000, 10000)
-    assert snapshot(app)["parent"] == expected["parent"] and snapshot(app)["rank"] == expected["rank"]
     for mode, label, parent_counts, detail_counts in (
         ("domain", "Unknown domain", [3050, 7150], [410, 820]),
         ("country", "Unknown country", [3050, 7150], [410, 820]),
@@ -242,7 +237,7 @@ def exercise(app, path):
     bounds(app, *narrowed)
     assert snapshot(app)["handles"] == narrowed
     assert app.js("return document.querySelector('.tree-row[aria-selected=true] .tree-label').textContent === 'App A'")
-    print("Both plot gestures, click inspection, band drag, calendar, group and interface scope, and view preservation passed", flush=True)
+    print("Both plot gestures, click inspection, band drag, calendar and group scope, and view preservation passed", flush=True)
 
     app.request("/window/rect", {"width": 700, "height": 600})
     app.wait("innerWidth === 700 && innerHeight === 600")
@@ -252,7 +247,9 @@ def exercise(app, path):
     theme(app, "Light")
     screenshot(app, "after-narrowed-light-compact")
 
-    # Advance the local clock deterministically and write through the application's normal SQLite path.
+    # Return from the explicitly pinned fixture hour before exercising the rolling period.
+    app.js("document.querySelector('[aria-label=\"Return to Current Period\"]').click()")
+    bounds(app, END, END + 60)
     clock(app, START + 1800)
     app.wait("document.querySelector('.range-trigger').textContent.includes('This Hour')")
     app.js("document.querySelector('[aria-label=\"Reset to full period\"]').click()")
@@ -291,10 +288,11 @@ def exercise(app, path):
     bounds(app, *pinned)
     assert snapshot(app)["handles"] == pinned
     clock(app, END + 60)
-    app.wait("document.querySelector('.range-trigger').textContent.includes('Last Hour')")
+    app.wait("document.querySelector('.range-trigger').textContent.includes('This Hour') && "
+             "document.querySelector('.source-totals .sent dd').textContent === '—'")
     bounds(app, *pinned)
     assert snapshot(app)["handles"] == pinned
-    app.js("document.querySelector('[aria-label=\"Return to Current Period\"]').click()")
+    app.js("document.querySelector('[aria-label=\"Reset to full period\"]').click()")
     bounds(app, END, END + 60)
     app.js("document.querySelector('[aria-label=\"Zoom Out to Day\"]').click()")
     day_start = int(datetime.fromtimestamp(END, ZoneInfo(FIXTURE_ZONE)).replace(
@@ -320,8 +318,12 @@ def main():
         with sqlite3.connect(db) as writer:
             writer.execute("PRAGMA journal_mode=WAL")
             writer.executescript(TOOLS["SCHEMA"])
-            writer.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 10000, 20000)", (START + 700,))
+            writer.execute("ALTER TABLE interface_usage ADD COLUMN link_class TEXT")
+            writer.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 10000, 20000, '/ethernet')", (START + 700,))
         add(db, *ROWS)
+        config = work / "config/io.traffic-monitor.desktop"
+        config.mkdir(parents=True)
+        (config / "panel-indicator").write_text("off\nboth\nRecorded applications\n")
         env = os.environ | {f"XDG_{name.upper()}_HOME": str(work / name) for name in ("state", "data", "config", "cache")}
         env.update(TZ=FIXTURE_ZONE, TAURI_AUTOMATION="true", TAURI_WEBVIEW_AUTOMATION="true", GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
                    WEBKIT_DISABLE_DMABUF_RENDERER="1", TMPDIR=temporary)

@@ -396,7 +396,13 @@ fn interface_deltas<'a>(
         if index != old_index {
             return None;
         }
-        let bytes = Bytes::delta((Some(old_rx), Some(old_tx)), (Some(rx), Some(tx)))?;
+        let bytes = Bytes {
+            received: rx.checked_sub(old_rx),
+            sent: tx.checked_sub(old_tx),
+        };
+        if bytes.received.is_none() && bytes.sent.is_none() {
+            return None;
+        }
         Some((name.as_str(), bytes))
     })
 }
@@ -443,6 +449,7 @@ fn record_samples(
     let mut first_sample = true;
     let mut previous_sockets = BTreeMap::new();
     let mut previous_interfaces = BTreeMap::new();
+    let mut previous_interface_sample = None;
     let mut retry_expiry_at = Instant::now();
     loop {
         let started = Instant::now();
@@ -460,15 +467,24 @@ fn record_samples(
             }
         };
         let interfaces = interface_snapshot()?;
+        let interface_sample = Instant::now();
+        let elapsed = previous_interface_sample
+            .replace(interface_sample)
+            .map(|previous| interface_sample.duration_since(previous));
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs()
             .try_into()?;
         let owners = sample_owners(&sockets);
-        recorder.write(
+        let main = crate::interfaces::main_interface();
+        let main_sample = interface_deltas(&previous_interfaces, &interfaces)
+            .find(|(name, _)| Some(*name) == main.as_deref())
+            .map(|(_, bytes)| (crate::history::MAIN_INTERFACE, bytes));
+        recorder.write_sample(
             timestamp,
+            elapsed,
             app_deltas(&previous_sockets, &sockets, &owners).chain(batch.deltas()),
-            interface_deltas(&previous_interfaces, &interfaces),
+            interface_deltas(&previous_interfaces, &interfaces).chain(main_sample),
         )?;
         batch = Batch::default();
         if stopping {
