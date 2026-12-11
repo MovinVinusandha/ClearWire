@@ -10,7 +10,6 @@ import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { groupingKey, groupings, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
 import { AppUsageChart } from "./AppUsageChart";
-import { mainInterface, trafficSourceKey, type PanelStatus } from "./PanelSettings";
 import { CalendarUsage } from "./CalendarUsage";
 import { calendarAnchor, calendarFrame, calendarKey, calendarRequest, readCalendar } from "./calendarSelection";
 import { calendarLabel, calendarScales, calendarStart, samePeriod, scaleName,
@@ -211,40 +210,8 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
   );
 }
 
-function sourceTarget(name: string | null): Target {
-  return name ? { kind: "interface", name } : ALL;
-}
-
 function App() {
-  const [calendarSource, setCalendarSource] = useState<string | null>(mainInterface);
-  const [{ target, filter }, setScope] = useState(() => {
-    const target = sourceTarget(mainInterface);
-    return { target, filter: target };
-  });
-  useEffect(() => {
-    let active = true;
-    void invoke<PanelStatus>("panel_settings").then(({ preferences }) => {
-      if (!active) return;
-      setCalendarSource(preferences.interface);
-      setScope((current) => {
-        if (targetKey(current.target) !== targetKey(sourceTarget(mainInterface))) return current;
-        const target = sourceTarget(preferences.interface);
-        return { target, filter: target };
-      });
-    }).catch(console.error);
-    function sync(event: StorageEvent) {
-      if (event.key !== trafficSourceKey) return;
-      const target = sourceTarget(event.newValue);
-      setCalendarSource(event.newValue || null);
-      setScope({ target, filter: target });
-      setPaused(undefined);
-    }
-    window.addEventListener("storage", sync);
-    return () => {
-      active = false;
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
+  const [{ target, filter }, setScope] = useState<{ target: Target; filter: Target }>({ target: ALL, filter: ALL });
   function setTarget(next: Target) {
     setScope(({ filter }) => ({ target: next, filter: targetKey(filter) === targetKey(next) ? filter : next }));
   }
@@ -278,8 +245,8 @@ function App() {
   const appUsageSpan = showUsage ? detail ? (detail.follow ? detail.period.to - detail.period.from : 0)
     : parent.to - parent.from : null;
   const readParent = useMemo(() => () => ({
-    ...calendarRequest(parent, columns), target: sourceTarget(calendarSource),
-  }), [columns, parent, calendarSource]);
+    ...calendarRequest(parent, columns), target: ALL,
+  }), [columns, parent]);
   const detailScope = useMemo(() => ({ parent: detailParent, detail, pausedPeriod: paused?.period }), [detailParent, detail, paused?.period]);
   const readDetail = useMemo(() => () => ({
     period: detailScope.pausedPeriod ?? detailPeriod(availablePeriod(detailScope.parent, clock()), detailScope.detail),
@@ -470,7 +437,7 @@ function App() {
       <a className="skip-link" href="#traffic">Skip to Traffic</a>
       <div className="workspace">
         <AppTree destinations={parentHistory?.destinations ?? []} applications={parentHistory?.applications ?? {}}
-          networkSource={calendarSource} networkLabel={parentHistory?.sourceLabel} interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
+          interfaces={parentHistory?.interfaces ?? []} interfaceTotals={parentHistory?.parentInterfaces ?? {}}
           selection={selection} grouping={grouping} expanded={expanded} onSelect={select}
           search={search} onSearch={setSearch} reveal={revealTarget}
           toolbar={(
@@ -523,7 +490,7 @@ function App() {
             </div>
           )}
           footer={(
-            <footer className="source-footer" aria-label={calendarSource ?? "Recorded applications"}>
+            <footer className="source-footer" aria-label="All connections">
               <CalendarUsage scale={calendar.scale} now={now} columns={columns}
                 data={parentHistory?.calendar} detail={detail ? visibleDetail : null} onDetail={chooseColumn} />
               <RangeControls scale={calendar.scale} parent={parent} current={currentStart}
@@ -578,7 +545,6 @@ function App() {
               </div>
               <p className="chart-context">
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
-                {calendarSource && selection.kind !== "interface" && <span>All adapters</span>}
                 {graphPeriod && <span title={periodLabel(graphPeriod)}>{periodLabel(graphPeriod)}</span>}
               </p>
               <RecordingControls />

@@ -42,22 +42,11 @@ enum Display {
     Both,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
     enabled: bool,
     display: Display,
-    interface: Option<String>,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            display: Display::default(),
-            interface: Some(MAIN_INTERFACE.into()),
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -144,14 +133,13 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
                             (calendar.scale.name(), calendar.anchor)
                         });
                     let appearance = panel.appearance.lock().unwrap().clone();
-                    let interface = preferences.interface.clone();
                     let read = tauri::async_runtime::spawn_blocking(move || {
                         let label = if preferences.enabled {
-                            panel_text(preferences.display, recent_rate(interface.as_deref()))
+                            panel_text(preferences.display, recent_rate())
                         } else {
                             String::new()
                         };
-                        (label, source_label(interface.as_deref()))
+                        (label, String::new())
                     });
                     glib::MainContext::default().spawn_local(async move {
                         let (label, source) = read
@@ -172,9 +160,7 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
                 }
                 "ReadOverview" if preferences.enabled => {
                     let ranges = args.child_get::<Vec<(i64, i64)>>(0);
-                    let read = tauri::async_runtime::spawn_blocking(move || {
-                        overview(ranges, preferences.interface.as_deref())
-                    });
+                    let read = tauri::async_runtime::spawn_blocking(move || overview(ranges));
                     glib::MainContext::default().spawn_local(async move {
                         match read.await {
                             Ok(Ok(value)) => call.return_value(Some(&value.to_variant())),
@@ -328,26 +314,13 @@ pub(crate) fn custom_interfaces(path: &std::path::Path, source: &str) -> Vec<Str
     names
 }
 
-pub(crate) fn external_interfaces(path: &std::path::Path) -> Vec<String> {
-    let mut names = history::recorded_external_interfaces(path, None).unwrap_or_default();
-    names.extend(
-        traffic_monitor::interfaces::snapshot()
-            .unwrap_or_default()
-            .into_keys()
-            .filter(|name| traffic_monitor::interfaces::link_class(name).is_some()),
-    );
-    names.sort();
-    names.dedup();
-    names
-}
-
 fn load_preferences(app: &AppHandle) {
     let result = config_file(app)
         .ok()
         .and_then(|path| fs::read_to_string(path).ok());
     if let Some(saved) = result {
         let mut lines = saved.lines();
-        let mut preferences = Preferences {
+        let preferences = Preferences {
             enabled: lines.next() == Some("on"),
             display: match lines.next() {
                 Some("upload") => Display::Upload,
@@ -355,33 +328,7 @@ fn load_preferences(app: &AppHandle) {
                 Some("combined") => Display::Combined,
                 _ => Display::Both,
             },
-            interface: match lines.next() {
-                Some("Recorded applications") => None,
-                None | Some("") | Some("System traffic") => Some(SYSTEM_TRAFFIC.into()),
-                Some(name) => Some(name.to_owned()),
-            },
         };
-        if let (Ok(path), Some(source)) =
-            (history::default_path(), preferences.interface.as_deref())
-        {
-            let names = external_interfaces(&path);
-            let is_external = |name: &str| names.iter().any(|item| item == name);
-            if let Some(tokens) = source.strip_prefix("Custom:") {
-                let kept: Vec<_> = tokens
-                    .split_whitespace()
-                    .filter(|token| matches!(*token, "/wifi" | "/ethernet") || is_external(token))
-                    .collect();
-                if !tokens.is_empty() {
-                    preferences.interface = Some(if kept.is_empty() {
-                        SYSTEM_TRAFFIC.into()
-                    } else {
-                        format!("Custom:{}", kept.join(" "))
-                    });
-                }
-            } else if !matches!(source, SYSTEM_TRAFFIC | MAIN_INTERFACE) && !is_external(source) {
-                preferences.interface = Some(SYSTEM_TRAFFIC.into());
-            }
-        }
         *app.state::<Panel>().preferences.lock().unwrap() = preferences;
     }
 }
@@ -390,31 +337,13 @@ fn load_preferences(app: &AppHandle) {
 pub struct Settings {
     preferences: Preferences,
     available: bool,
-    interfaces: Vec<String>,
 }
 
 #[tauri::command]
 pub fn panel_settings(app: AppHandle, value: Option<Preferences>) -> Result<Settings, String> {
     let state = app.state::<Panel>();
-    let path = history::default_path().map_err(|error| error.to_string())?;
-    let interfaces = external_interfaces(&path);
     let mut preferences = state.preferences.lock().unwrap();
     if let Some(value) = value {
-        if let Some(name) = value.interface.as_deref() {
-            let valid = if let Some(tokens) = name.strip_prefix("Custom:") {
-                tokens == tokens.split_whitespace().collect::<Vec<_>>().join(" ")
-                    && tokens.split_whitespace().all(|token| {
-                        matches!(token, "/wifi" | "/ethernet")
-                            || interfaces.iter().any(|name| name == token)
-                    })
-            } else {
-                matches!(name, SYSTEM_TRAFFIC | MAIN_INTERFACE)
-                    || interfaces.iter().any(|item| item == name)
-            };
-            if !valid {
-                return Err("Choose an available or recorded adapter.".into());
-            }
-        }
         let path = config_file(&app).map_err(|error| error.to_string())?;
         fs::create_dir_all(path.parent().expect("config directory"))
             .map_err(|error| error.to_string())?;
@@ -425,25 +354,14 @@ pub fn panel_settings(app: AppHandle, value: Option<Preferences>) -> Result<Sett
             Display::Combined => "combined",
             Display::Both => "both",
         };
-        glib::file_set_contents(
-            path,
-            format!(
-                "{enabled}\n{display}\n{}\n",
-                value
-                    .interface
-                    .as_deref()
-                    .unwrap_or("Recorded applications")
-            )
-            .as_bytes(),
-        )
-        .map_err(|error| error.to_string())?;
+        glib::file_set_contents(path, format!("{enabled}\n{display}\n").as_bytes())
+            .map_err(|error| error.to_string())?;
         *preferences = value;
     }
     let available = state.host.lock().unwrap().is_some();
     Ok(Settings {
         preferences: preferences.clone(),
         available,
-        interfaces,
     })
 }
 
@@ -496,7 +414,7 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
-fn recent_rate(interface: Option<&str>) -> Rate {
+fn recent_rate() -> Rate {
     (|| {
         let path = history::default_path().ok()?;
         if !fs::metadata(&path).ok()?.is_file() {
@@ -506,14 +424,6 @@ fn recent_rate(interface: Option<&str>) -> Rate {
             return Some(Rate::Stopped);
         }
         let end = now();
-        if let Some(name) = interface {
-            let (bytes, elapsed) = history::recent_interface_sample(&path, name, end).ok()??;
-            let seconds = elapsed.as_secs_f64();
-            return Some(Rate::Measured {
-                sent: bytes.sent.map(|bytes| bytes as f64 / seconds),
-                received: bytes.received.map(|bytes| bytes as f64 / seconds),
-            });
-        }
         let range = Range::new(end - STEP, end).ok()?;
         let buckets = history::global_calendar(&path, &[range]).ok()?;
         let divisor = (range.to() - range.from()) as f64;
@@ -566,10 +476,7 @@ fn panel_text(display: Display, value: Rate) -> String {
 
 type Rows = Vec<(i64, String, String)>;
 
-fn overview(
-    intervals: Vec<(i64, i64)>,
-    interface: Option<&str>,
-) -> Result<(i64, Rows, Rows), String> {
+fn overview(intervals: Vec<(i64, i64)>) -> Result<(i64, Rows, Rows), String> {
     if intervals.is_empty() || intervals.len() > 31 {
         return Err("Invalid calendar intervals".into());
     }
@@ -584,10 +491,7 @@ fn overview(
         .map_err(|error| error.to_string())?;
     let path = history::default_path().map_err(|error| error.to_string())?;
     let read = |ranges: &[Range]| -> Result<Rows, String> {
-        let buckets = match interface {
-            Some(name) => history::interface_calendar(&path, ranges, name),
-            None => history::global_calendar(&path, ranges),
-        };
+        let buckets = history::global_calendar(&path, ranges);
         Ok(buckets
             .map_err(|_| "Traffic unavailable".to_owned())?
             .into_iter()

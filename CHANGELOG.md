@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the Traffic source option. The desktop calendar and panel always use All connections, ignoring previously saved adapter choices.
+
 - Keep all recorded apps visible alongside the selected adapter and label the separate app view All adapters.
 
 - Show the current network in the sidebar and panel menu, and show individual adapter rows only for the Custom selection.

@@ -61,37 +61,11 @@ def assert_panel(bus, app, from_, to, expected):
 def exercise(app, bus, db, hour, yesterday, today):
     app.wait("document.querySelector('.settings-trigger')")
     RANGE["clock"](app, hour + 900)
-    until(lambda: sidebar(app), lambda value: value == [500, 1000])
-    main_label = call(bus, "GetState")[-1]
-    assert main_label == "Main interface" or main_label.startswith("Current ")
-    assert app.js("return document.querySelector('.tree-row[aria-selected=true] .tree-label').textContent") == main_label
-    app.wait("Array.from(document.querySelectorAll('.tree-label')).some(row => row.textContent === 'App B')")
-    assert not app.js("return [...document.querySelectorAll('.tree-label')].some(row => row.textContent === 'Interfaces')")
-    app.js("Array.from(document.querySelectorAll('.traffic-view-controls button')).find(button => button.textContent === 'App Usage').click()")
-    app.wait("document.querySelector('#chart-title').textContent === 'App Usage' && document.querySelector('.chart-context').textContent.includes('All adapters')")
-    assert call(bus, "GetState")[-1] == main_label
-    RANGE["tree"](app, main_label)
-    app.wait("document.querySelector('#chart-title').textContent === 'Speed'")
-    app.js("Array.from(document.querySelectorAll('.traffic-view-controls button')).find(button => button.textContent === 'Speed').click()")
-    app.js("document.querySelector('.settings-trigger').click()")
-    original = app.request("/window")
-    popup = until(lambda: [handle for handle in app.request("/window/handles") if handle != original], bool)[0]
-    app.request("/window", {"handle": popup})
-    app.wait("document.querySelector('select:has(option[value=custom]):enabled')")
-    app.js("""const input = document.querySelector('select:has(option[value=custom])');
-        input.value = 'Automatic traffic'; input.dispatchEvent(new Event('change', {bubbles: true}));""")
-    until(lambda: call(bus, "GetState"), lambda state: state[-1] in ("Automatic traffic", "Wi-Fi + Ethernet", "Wi-Fi adapters", "Ethernet adapters") or state[-1].startswith("Current "))
-    app.request("/window", {"handle": original})
-    until(lambda: sidebar(app), lambda value: value == [900, 1800])
-    assert not app.js("return [...document.querySelectorAll('.tree-label')].some(row => row.textContent === 'Interfaces')")
-    app.request("/window", {"handle": popup})
-    app.wait("document.querySelector('select:has(option[value=custom]):enabled')")
-    app.js("""const input = document.querySelector('select:has(option[value=custom])');
-        input.value = ''; input.dispatchEvent(new Event('change', {bubbles: true}));""")
-    until(lambda: call(bus, "GetState"), lambda state: state[-1] == "")
-    app.js("document.querySelector('[aria-label=\"Close Settings Window\"]').click()")
-    app.request("/window", {"handle": original})
     until(lambda: sidebar(app), lambda value: value == [3050, 7150])
+    assert call(bus, "GetState")[-1] == ""
+    assert app.js("return document.querySelector('.tree-row[aria-selected=true] .tree-label').textContent") == "All connections"
+    assert not app.js("return Boolean(document.querySelector('select:has(option[value=custom])'))")
+    app.wait("Array.from(document.querySelectorAll('.tree-label')).some(row => row.textContent === 'App B')")
     main = app.request("/window")
     RANGE["tree"](app, "App A")
     app.js("document.querySelectorAll('.calendar-column')[0].click()")
@@ -102,6 +76,7 @@ def exercise(app, bus, db, hour, yesterday, today):
     settings = until(lambda: [handle for handle in app.request("/window/handles") if handle != main], bool)[0]
     app.request("/window", {"handle": settings})
     app.wait("document.querySelector('.panel-toggle input:not(:disabled)')")
+    assert not app.js("return Boolean(document.querySelector('select:has(option[value=custom])'))")
     app.js("document.querySelector('.panel-toggle input').click()")
 
     with db.open("rb") as lock:
@@ -129,33 +104,6 @@ def exercise(app, bus, db, hour, yesterday, today):
                                                      for start, sent, _ in frame[1]))
         assert totals == (1301, 1829)
         assert graph[-1][0] >= end - 10
-        app.js("document.querySelector('.settings-trigger').click()")
-        settings = until(lambda: [handle for handle in app.request("/window/handles") if handle != main], bool)[0]
-        app.request("/window", {"handle": settings})
-        app.wait("document.querySelector('select:has(option[value=custom]):enabled')")
-        app.js("""const input = document.querySelector('select:has(option[value=custom])');
-            input.value = 'custom'; input.dispatchEvent(new Event('change', {bubbles: true}));""")
-        until(lambda: call(bus, "GetState"), lambda state: state[-1] == "Custom adapters")
-        assert not app.js("return [...document.querySelectorAll('label')].some(label => label.textContent.trim() === 'fixture0')")
-        for label in ("wireless0", "All Wi-Fi adapters", "All Ethernet adapters"):
-            app.wait("document.querySelector('fieldset:has(select):not(:disabled)')")
-            app.js("""[...document.querySelectorAll('label')].find(element =>
-                element.textContent.trim() === arguments[0]).querySelector('input').click()""", label)
-            app.wait("document.querySelector('fieldset:has(select):not(:disabled)')")
-        with closing(sqlite3.connect(db)) as writer, writer:
-            writer.execute("INSERT INTO interface_usage VALUES (?, 'wireless0', 1250, 250, 1250000000, '/wifi')",
-                           (int(time.time()),))
-        until(lambda: call(bus, "GetState"), lambda state: "200 B/s" in state[1] and "1 KB/s" in state[1])
-        assert overview(bus, yesterday, today)[2] == (500, 3000)
-        app.js("document.querySelector('[aria-label=\"Close Settings Window\"]').click()")
-        app.request("/window", {"handle": main})
-        app.wait("Array.from(document.querySelectorAll('.tree-label')).some(row => row.textContent === 'Interfaces')")
-        RANGE["tree"](app, "Interfaces", "expand")
-        labels = app.js("return [...document.querySelectorAll('.tree-label')].map(row => row.textContent)")
-        assert "wireless0" in labels and "wired0" not in labels, labels
-        RANGE["tree"](app, "wireless0")
-        RANGE["totals"](app, 500, 3000)
-        print("Interface source: measured 200 B/s sent, 1 KB/s received, and isolated historical totals.", flush=True)
     until(lambda: call(bus, "GetState"), lambda state: state[1] == "Recording stopped")
     print("The live edge updated independently of yesterday. Both rate directions and recorder stop passed.", flush=True)
 
@@ -193,6 +141,10 @@ def main():
             ])
             writer.execute("INSERT INTO interface_usage VALUES (?, 'fixture0', 90000, 80000, NULL, NULL)", (hour + 80,))
             writer.execute("INSERT INTO interface_usage VALUES (?, 'wireless0', 3000, 500, 1000000000, '/wifi')", (yesterday + 80,))
+        # A legacy adapter preference must not limit the desktop or panel.
+        config = work / "config/io.traffic-monitor.desktop/panel-indicator"
+        config.parent.mkdir(parents=True)
+        config.write_text("off\nboth\nCustom:wireless0\n")
         env = os.environ | {f"XDG_{key.upper()}_HOME": str(work / key)
                             for key in ("state", "data", "config", "cache")}
         env.update(TAURI_AUTOMATION="true", TAURI_WEBVIEW_AUTOMATION="true",
