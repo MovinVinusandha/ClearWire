@@ -130,6 +130,8 @@ fn record_usage(
     if use_default {
         history::create_default_directory(path)?;
     }
+    // Resolve any legacy named preference before a one-time history upgrade.
+    let _ = traffic_monitor::scope::read();
     let recorder = history::Recorder::open(path)?;
     eprintln!("Recording usage to {}", path.display());
     let wait = |delay| {

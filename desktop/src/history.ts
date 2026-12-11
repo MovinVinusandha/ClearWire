@@ -16,7 +16,7 @@ export type RemoteGroup =
 export type TreeStep = { target: BareTarget; label: string; icon: string; endpoint?: EndpointIdentity; detail?: string; search?: string[] };
 
 export type EndpointIdentity = Pick<Destination, "remote" | "server" | "hostNames" | "location">;
-export type Target = BareTarget & { path?: TreeStep[]; endpoint?: EndpointIdentity };
+export type Target = BareTarget & { interface?: string; path?: TreeStep[]; endpoint?: EndpointIdentity };
 export type BareTarget =
   | { kind: "all" }
   | ({ kind: "app" } & Application)
@@ -42,6 +42,7 @@ export type Bucket = ByteCounts & { from: number };
 export type AppSeries = { app: string | null; other: boolean; buckets: Bucket[] };
 export type History = {
   path: string;
+  breakdowns: Record<string, Destination[]>;
   bounds: Period | null;
   period: Period | null;
   destinations: Destination[];
@@ -75,7 +76,7 @@ export function readHistory(request: HistoryRequest) {
     case "interface": filter = { kind: target.kind, name: target.name }; break;
     case "all": filter = ALL; break;
   }
-  return invoke<History>("read_history", { ...request, target: filter });
+  return invoke<History>("read_history", { ...request, target: filter, interfaceFilter: target.interface ?? null });
 }
 
 export function readError(error: unknown): ReadError {
@@ -86,7 +87,8 @@ export function readError(error: unknown): ReadError {
   return { kind: "read", message: String(error) };
 }
 
-export function targetKey(target: Target) {
+export function targetKey(target: Target): string {
+  if (target.interface) return JSON.stringify([target.interface, targetKey({ ...target, interface: undefined })]);
   switch (target.kind) {
     case "all": return "all";
     case "app": return JSON.stringify([target.app]);
@@ -147,9 +149,10 @@ export function groupMatches(row: Destination, group: RemoteGroup) {
 }
 
 export function targetName(target: Target): string {
+  if (target.interface) return `${target.interface} › ${targetName({ ...target, interface: undefined })}`;
   if (target.path) return target.path.map(({ label }) => label).join(" › ");
   switch (target.kind) {
-    case "all": return "All connections";
+    case "all": return "All apps on selected interfaces";
     case "app": return appName(target);
     case "endpoint": return target.hostNames?.names.length === 1 ? target.hostNames.names[0] : rawEndpoint(target.remote);
     case "interface": return target.name.startsWith("Custom:") ? "Custom adapters" : ["Automatic traffic", "Main interface"].includes(target.name) ? target.name : `Interface · ${target.name}`;

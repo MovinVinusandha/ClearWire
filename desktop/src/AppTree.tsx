@@ -36,7 +36,7 @@ export function AppTree({ networkSource, networkLabel, destinations, application
     setFocusKey(reveal.key);
   }, [reveal]);
   const term = search.trim().toLocaleLowerCase();
-  const selected = targetKey(selection);
+  const selected = targetKey({ ...selection, interface: undefined });
   const focusedTarget = focused?.grouping === grouping ? focused.target : undefined;
   const catalog = useMemo(() => connectionTree(destinations, applications, grouping),
     [destinations, applications, grouping]);

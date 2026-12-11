@@ -1276,3 +1276,23 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .panel-toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
 .panel-toggle input { min-height: auto; margin: 0; accent-color: var(--selection-edge); }
 #panel-settings-title ~ fieldset legend { margin-bottom: 4px; }
+
+.interface-breakdown { margin-block: 1.25rem; }
+.interface-breakdown h3 { margin-block: 0 .4rem; font-size: 1rem; }
+.interface-breakdown > p { line-height: 1.5; }
+.summary-source { margin: .4rem 0; font-weight: 600; overflow-wrap: anywhere; }
+.scope-reset { margin-block: .75rem; }
+.adapter-usage-label { margin: .3rem .75rem; font-size: .75rem; }
+.scope-coverage { margin: .4rem 1rem; font-size: .8rem; line-height: 1.4; }
+
+.network-adapters .panel-toggle { display: flex; min-height: 24px; width: 100%; margin-block: 4px; }
+@media (max-width: 820px) {
+  .total-card .total-amount { font-size: .93rem; }
+}
+
+.per-app-capture { margin-block: 14px; padding-block: 10px; border-block: 1px solid var(--line); scroll-margin-block: 20px; }
+.per-app-capture h3 { margin-top: 0; }
+.per-app-capture p, .capture-empty p { line-height: 1.45; overflow-wrap: anywhere; }
+.capture-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.capture-diagnostics { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+.capture-empty { margin-block: 12px; }

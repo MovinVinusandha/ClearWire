@@ -607,3 +607,336 @@ Both release builds, formatting, Clippy, 28 Rust tests, TypeScript, the X11 pane
 Reverted the per-adapter application filter and recorder tags. Existing databases retain their recorded rows. The selected adapter supplies network totals, while App Usage and All connections show recorded traffic across all adapters. Opening App Usage from an adapter row leaves the top-bar source selected.
 
 Both release builds, TypeScript, Clippy, 28 Rust tests and the X11 panel fixture passed. The fixture verified that all apps remain visible during adapter monitoring and that entering App Usage preserves the top-bar source.
+
+
+## 2026-12-10 · Interface-scoped monitoring prerequisite investigation
+
+Created `feat/interface-scoped-monitoring` from the current service-attribution branch, preserving the existing index and working tree. Traced the recorder, cgroup ingress/egress collector, event pipe, history queries, shared panel preference and Settings. The current pipe carries payload bytes, direction and owner evidence, but no observed interface identity. Application history remains global. No capture filter, interface-scoped application history, history reset or new UI has been implemented in this session.
+
+Baseline root formatting, Clippy with warnings denied and all 18 root tests passed. The normal enhanced-collector build failed because libbpf development headers/pkg-config metadata are not installed. Compiling the existing BPF object with the installed kernel tools headers succeeded using:
+
+```sh
+clang -O2 -g -Wall -Wextra -Werror -target bpf \
+  -I/usr/include/x86_64-linux-gnu \
+  -I/usr/src/kernels/7.2.15-300.fc45.x86_64/tools/bpf/resolve_btfids/libbpf/include \
+  -c linux/flow/collector.bpf.c -o /tmp/clearwire-collector-probe.o
+bpftool prog loadall /tmp/clearwire-collector-probe.o /tmp/clearwire-bpf-probe
+```
+
+The load failed with EPERM, including outside the filesystem sandbox: libbpf could not load its trivial probe program and could not raise RLIMIT_MEMLOCK. The host has kernel BPF support, but unprivileged BPF is disabled. `sudo -n true` cannot elevate because no-new-privileges is set. A disposable user/network namespace could create a veth pair outside the sandbox; this establishes only fixture setup capability, not collector attribution. No payload attribution results or screenshots were produced. No personal traffic was captured or history reset. Desktop builds and Ubuntu package checks were not rerun; this host is Fedora 45.
+
+Next verifiable step: use a Linux environment permitting privileged BPF loading, with libbpf development files installed, then implement and run the requested two-interface packet observation fixture before wiring Settings and desktop filtering. Verify the observed ingress and egress device and namespace identity independently of socket addresses and default routes. The implementation remains incomplete and all previous staged work is preserved.
+
+## 2026-12-10 · Prove packet-hook association over two veth paths
+
+Continued on `feat/interface-scoped-monitoring`, preserving all pre-existing
+staged and unstaged changes. Added an opt-in diagnostic build of the existing
+cgroup packet parser, exposing raw hook interface indexes and monotonic observation
+time with a distinct pipe header. Added `scripts/interface-hook-fixture.py` to
+build the probe and exercise one client process concurrently over two veth paths,
+with separate peer namespaces and exact TCP/UDP payload assertions. The fixture
+uses a dedicated cgroup, opens no SQLite database, and reports adapter counters
+separately from payload totals. Production event layout and recorder behavior
+remain unchanged. No history reset, shared capture preference, scoped history
+queries, or new UI has been implemented.
+
+### Collector checks
+
+Root formatting, Clippy with warnings denied, and all 18 Rust tests passed. The
+probe decoder self-test passed, including rejection of cross-interface attribution;
+that check alone uses synthetic records. Both diagnostic and production BPF objects
+and C helpers compiled locally with warnings denied, using the installed kernel
+tools' libbpf headers and `/usr/lib64/libbpf.so.1`. Python compilation and
+`git diff --check` passed. Local loading still failed with EPERM outside the
+filesystem sandbox.
+
+With the user's authorization, connected to their ClearWire Codespace running
+Ubuntu 24.04, installed libbpf development files, and copied only the diagnostic
+sources into `/tmp/clearwire-interface-review`. Its repository checkout stayed
+unchanged. Root could load BPF and create network namespaces there. The fixture
+passed with one process simultaneously using `cw-a` and `cw-b`. Both ingress and
+egress indexes matched their expected devices. The exact half-open UTC interval
+was `[1796880054058649493, 1796880054063633349)` nanoseconds since the Unix epoch;
+the corresponding monotonic interval was `[29527120954441, 29527125936604)` ns.
+
+| Device | Transport | Sent expected / observed B | Received expected / observed B |
+| --- | --- | ---: | ---: |
+| cw-a | UDP | 101 / 101 | 203 / 203 |
+| cw-a | TCP | 8,192 / 8,192 | 4,096 / 4,096 |
+| cw-b | UDP | 307 / 307 | 409 / 409 |
+| cw-b | TCP | 16,384 / 16,384 | 2,048 / 2,048 |
+
+Netlink adapter-counter deltas were cw-a 8,781 B sent / 4,787 B received and
+cw-b 17,245 B sent / 3,011 B received. These include headers and control traffic
+and are deliberately not reconciled by inventing an Unattributed remainder.
+Two fixture issues were corrected during live testing: inherited sysfs mounts do
+not necessarily follow a new network namespace, and BPF reports initial-namespace
+PIDs inside a container. Counter checks now use netlink; ownership checks verify
+the captured process generation before matching the initial-namespace PID.
+
+### Desktop checks
+
+Desktop Rust formatting, Clippy with warnings denied, TypeScript checks, Vite
+production build, and Tauri production executable build passed locally. No new
+Settings or right-panel UI exists, so no feature screenshots are claimed.
+
+### Ubuntu package checks
+
+The local preview build script correctly refused the Fedora host. Ubuntu package
+build/install checks were not run in the Codespace; only the isolated collector
+probe was built and exercised there.
+
+Next verifiable step: extend observation identity beyond raw ifindexes to handle
+network namespaces and device-generation reuse, then implement capture filtering,
+atomic history upgrade, and common view scope. The successful fixture proves only
+these known TCP/UDP veth paths. It does not prove physical Wi-Fi, VPN paths,
+failover, capture changes, service restart, durable namespace identity, or desktop
+reconciliation. Implementation remains incomplete. All new changes remain
+unstaged and uncommitted.
+
+## 2026-12-10 · Interface-scoped recording, history, and desktop implementation
+
+Continued `feat/interface-scoped-monitoring` while preserving the original index
+(26 files, 1,929 insertions / 129 deletions). Implementation changes remain
+unstaged and uncommitted. The user's Ubuntu 24.04.5 Codespace supplied root, BPF,
+network namespaces, and libbpf development files. Its repository checkout was
+left clean; source builds and disposable fixtures ran separately in
+`/workspaces/clearwire-interface-review`.
+
+Implemented a shared atomic system-main/manual interface preference, live
+capture filtering with applied acknowledgements and visible failures, and
+packet-time adapter identity with network namespace, device generation,
+selection epoch, direction, owner/service evidence, endpoint, and observation
+time. Device disconnect/reconnect and index reuse reset adapter baselines.
+Sampled mode saves selected-adapter counters without assigning global TCP
+application bytes to adapters. Enhanced mode supplies scoped TCP/UDP payload
+observations, including explicit observed-Unattributed rows. No remainder is
+inferred by subtracting payloads from adapter counters. Main history retains the
+preferred-adapter role at observation time, including manual recordings.
+
+The one-time atomic traffic-history upgrade preserves retention, preferences,
+appearance, recorder enablement, unrelated tables and files. Shared scoped
+queries now drive tree/grouping, calendar, Speed, App Usage, Map, Summary, and
+panel. Summary ranks apps/services separately under each interface and supports
+interface/application intersections. Settings preserves missing manual names and
+prevents clearing the last selection. CLI `history --interface NAME --from S
+--to E` supplies adapter totals and payload breakdowns over `[S, E)` UTC seconds.
+README and CHANGELOG document setup, permissions, reset, coverage and semantics.
+
+### Rust and history checks
+
+Root `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
+and all 21 Rust tests passed. Desktop Rust formatting and Clippy with warnings
+denied passed. Migration tests include a deliberately aborted transaction,
+pre-existing service columns, unrelated data and retention preservation, a
+second startup retaining new data, and scoped application/interface/main-history
+queries. The latest local repeat of root checks and TypeScript also passed.
+
+### Production collector checks
+
+The production BPF object and helper compiled with warnings denied, loaded on
+Linux 6.8.0-1070-azure, and fed the normal CLI recorder. The diagnostic decoder's
+cross-interface rejection self-test passed. Production results are in ignored
+`target/interface-scope-reviewed/results.json`; only synthetic endpoints were
+used. One process concurrently exchanged TCP and UDP on two isolated veth paths
+in half-open UTC nanoseconds
+`[1796901572673476067, 1796901572683187297)`:
+
+| Adapter | Sent expected / observed B | Received expected / observed B |
+| --- | ---: | ---: |
+| cw-a | 8,293 / 8,293 | 4,299 / 4,299 |
+| cw-b | 16,691 / 16,691 | 2,457 / 2,457 |
+
+The fixture also passed invalid-preference fail-closed behavior, A-only/B-only
+filtering before SQLite, a second process confined to B, manual reconnect,
+automatic failover, no default route, deletion/recreation with the same index,
+synthetic system-service cgroup evidence, ownerless observations, recorder
+restart without replay, and rejection of a duplicate writer with exit 75.
+Preference changes ran with the desktop closed. An incompatible helper produced
+a visible failure. A single live TCP socket and a single live UDP socket moved
+egress A→B while replies still arrived on A; records retained the actual path
+and direction. Their exact interval was
+`[1796901612782699919, 1796901612785187367)` UTC ns.
+
+Independent Linux adapter counters reconciled exactly with committed SQLite
+samples for query `[1796901615, 1796901616)` UTC seconds, with idle endpoints
+aligned around the committed samples. Linux / SQLite sent and received were
+cw-a 8,312 / 8,312 B and 3,540 / 3,540 B, and cw-b 4,402 / 4,402 B and
+3,480 / 3,480 B. These adapter measurements include headers/control traffic and
+are independent of payload counts. The measured reference interval was
+`[1796901614604717952, 1796901615567895566)` UTC ns. Enhanced and ordinary
+loopback fixtures passed, including IPv4 TCP/UDP, IPv6 UDP, short-lived processes,
+restart retention, and ordinary-mode adapter totals without application rows.
+
+### Installed desktop and panel checks
+
+TypeScript, Vite production build, and Tauri production build passed. The
+installed Linux application was exercised through WebKitWebDriver as UID 1000,
+with disposable preferences/history. The synthetic 80 MB A / 20 MB B example
+reconciled tree, adapter calendar, Speed, App Usage, Map unplotted totals,
+Summary rankings, B∩application selection, all grouping modes, Settings
+persistence/missing-device retention, and panel D-Bus rates, graph, and calendar.
+A second fixture read the actual completed production capture, independently
+computed SQL expectations, and reconciled installed CLI and desktop over
+`[1796860800, 1796901618)` UTC seconds, including adapter/app intersection,
+App Usage and Map.
+
+Reviewed normal (1360×900), compact (900×650), and minimum (640×515) windows,
+plus Settings. WebKitWebDriver viewport resizing did not invalidate stylesheet
+media queries, so the fixture reloads at each target size before asserting
+layout. Native resize transitions remain unverified in this headless harness.
+Screenshots and UI reports are in ignored
+`target/interface-scope-review/` and
+`target/interface-scope-recorded-review/`.
+
+### Ubuntu package checks
+
+Built the Ubuntu 24.04 amd64 `.deb` with `scripts/build-linux-preview.sh`,
+installed it with APT, verified installed package files with `dpkg -V`, and ran
+the installed binaries for both UI reconciliation fixtures. The desktop and CLI
+remain normal root-owned executable files without capabilities; the separately
+invoked enhanced helper alone needs privileged BPF access. The review package
+is in ignored `target/linux-preview/`.
+
+Known limits: virtual fixtures prove these veth, loopback, live-route-change and
+same-namespace cgroup paths. The panel D-Bus provider was verified; a live
+GNOME Shell popover was not available in the Codespace. Physical Wi-Fi, a real VPN tunnel, and real systemd
+login/service lifecycle remain unverified. Codespace PID 1 is docker-init;
+recorder process restart and a synthetic `.service` cgroup were tested, not a
+systemd manager. Foreign network namespaces, forwarded/raw traffic, unsupported
+protocols and owner-resolution gaps remain outside attributed coverage; adapter
+counters stay independent and available. Next verifiable step: run the documented
+fixture and installed package on an Ubuntu graphical host with physical Wi-Fi,
+Ethernet/VPN and a real systemd user manager, including logout/login startup.
+
+## 2026-12-11 · Installed per-app capture control and recorder handoff
+
+Continued on `feat/interface-scoped-monitoring`, including its uncommitted
+interface-scoped dependencies. Preserved the original index (26 files, 1,929
+insertions / 129 deletions); all new implementation work is unstaged and
+uncommitted. No privileged components were installed and no recorder/login
+preferences were changed on the daily-use Fedora machine. The Codespace's
+repository checkout stayed clean; builds/tests used the separate review copy.
+
+Settings → Network Interfaces now includes Per-app capture, live Starting /
+Active / Off / Failed / Missing state, current-user coverage, applied interface
+names, enabled-since time, Retry/Disable, and expandable diagnostics. Saved
+preference is separate from health: Active requires a locked live recorder,
+validated recorder process generation, fresh helper acknowledgements reaching
+SQLite, and matching applied configuration. The helper emits acknowledgements
+once a second while idle; stale/missing consumption cannot establish Active.
+A root-owned consumer PID record links the packaged stream to its writer;
+external collectors have their scope labelled separately.
+
+Activation invokes only the fixed package-installed polkit entry point.
+Root ownership, non-writable ancestors and regular files are required for
+privileged components. The broker accepts bounded, canonical interface data
+from the authenticated user's Unix socket and attaches only to that user's
+cgroup subtree. No privileged executable, object, cgroup or database path comes
+from the webview. The socket grant persists for that user until Disable; this
+is stated before authorization. System services and other users are excluded.
+The desktop and database writer remain unprivileged.
+
+The packaged user supervisor coordinates ordinary/enhanced recording with the
+existing database lock, restores adapter recording after stream failure, and
+supports retry, disable and recorder restart. A desktop-owned recorder can hand
+over; an independent writer is refused. The actual flock owner and managed-unit
+ancestry are checked. The handoff also refuses mismatched login-session config/
+history paths and explicit unit environment overrides rather than capturing
+using a different preference. It never rewrites those overrides or the existing
+start-at-login setting. Cancellation/denial precedes any recorder handoff.
+
+Empty application lists now explain capture off, collector failures/missing
+components, active idle capture, and older periods without app samples. Open
+Settings links directly to the capture control. Adapter graphs/totals remain
+available. No history reset was added by this feature. The normal installed
+workflow and advanced build/setup paths are documented in README; the separate
+`docs/PER_APP_CAPTURE_ACCEPTANCE.md` records the pending real authorization test.
+
+### Rust, TypeScript and production builds
+
+Root formatting, Clippy with warnings denied, and all 21 root tests passed.
+Desktop formatting, Clippy with warnings denied, and all 12 desktop tests passed,
+including rejection of mismatched capture/history environments and untrusted
+privileged-component paths. TypeScript and Vite production builds passed.
+The current desktop production build passed on Fedora 45, kernel
+7.2.15-300.fc45.x86_64, without installing packages or altering recorder/login
+configuration on that machine. The Fedora RPM build entry point correctly stopped with the missing
+`libbpf-devel` prerequisite. No Fedora RPM install or Fedora BPF attachment is
+claimed. Runtime users of a complete package do not need development headers.
+
+### Ubuntu package checks
+
+Built and installed the Ubuntu 24.04.5 amd64 package in the Codespace, kernel
+6.8.0-1070-azure, libbpf 1.3.0. Helper and prebuilt BPF object compiled with
+warnings denied. The package includes both Python entry points, helper/object,
+user supervisor unit, system capture socket/service templates, and polkit policy
+at the documented `/usr/libexec`, `/usr/lib/systemd`, and `/usr/share/polkit-1`
+paths. XML/policy checks and systemd unit verification passed. Installed desktop
+and BPF contents matched the package payload; `dpkg -V` was clean after all
+failure fixtures restored the modified components. Desktop/CLI/helper are
+normal root-owned executable files without file capabilities; only the managed
+privileged broker/helper performs attachment.
+
+The review `.deb` is in ignored `target/linux-preview/`, SHA-256
+`f4190ee1bb50c6c275d8951441123a9d1d5050634e1bbfdbafc4b8371c6b4b4a`.
+
+### Installed component and scoped UI checks
+
+The fixture used the actual installed broker, prebuilt object, supervisor,
+recorder and desktop, with disposable veth peers and a fresh user cgroup. It did
+not fabricate successful status responses. Ordinary recording had real adapter
+bytes and no application rows. Installed component activation then captured a
+single application's concurrent TCP/UDP transfers. For the both-selected phase,
+half-open UTC ns `[1796970617961175311, 1796970618435186270)`, increments were:
+
+| Adapter | Sent expected / observed B | Received expected / observed B |
+| --- | ---: | ---: |
+| cw-a | 8,293 / 8,293 | 4,299 / 4,299 |
+| cw-b | 16,691 / 16,691 | 2,457 / 2,457 |
+
+Independent installed CLI queries for `[1796970617, 1796970619)` UTC seconds
+confirmed these application increments. Adapter totals in that query were
+cw-a 8,739 B sent / 4,745 B received and cw-b 17,203 B sent / 3,039 B received;
+these independent counters include overhead and were not treated as payloads.
+
+A-only and B-only stored no contribution on the excluded adapter. System-main
+selection also followed A. A synthetic user-manager hierarchy produced
+`user:1000:fixture.service`. Active survived six idle seconds. Restart retained
+all rows without replay; a duplicate writer exited 75. Actual helper termination
+restored continuing adapter samples, Retry reattached without replay or stale
+failure diagnostics, and disable detached the owned helper. Missing helper,
+missing object, invalid ELF object and real BPF EPERM (privileges dropped only
+in a disposable child) produced the expected missing/failure/fallback states.
+
+The installed webview rendered Off, Active, Failed and Missing, displayed the
+known application under selected interfaces, used the real Open Settings deep
+link, and explained pre-activation adapter-only history with totals intact.
+Screenshots and the exact per-phase report are in ignored
+`target/per-app-capture-review/`. The prior production accounting fixture also
+passed again (live-socket route changes, failover/no route, reconnect/index
+reuse, Unattributed, counter reconciliation and restart). The scoped installed
+UI fixture passed panel D-Bus rates/graph/calendar, tree/calendar/Speed/App Usage/
+Map, interface/application intersections, grouping modes and compact rendering.
+
+### Graphical authorization and VM availability — unverified
+
+The local read-only system libvirt inventory was empty; session/Boxes definition
+locations had no suitable Ubuntu/Fedora VM, and the registered VirtualBox
+machines were CentOS. No VM was started or modified. The Codespace runs
+docker-init, not a graphical systemd login. Automatic approval review rejected
+an attempted all-capabilities container based on the host root; that command was
+not executed. The user explicitly accepted finishing safer Codespace integration
+checks if no suitable VM was available.
+
+Consequently, the screenshots demonstrate real component/runtime evidence,
+not Settings-button approval of a polkit dialog. The actual graphical
+Enable → authorization → Active journey, cancellation/denial, full systemd
+socket activation/login lifecycle and GUI-managed service handoff remain
+unverified. No compiler-free graphical installation or Fedora RPM execution is
+claimed. Physical Wi-Fi/VPN and live GNOME Shell remain outside these virtual
+fixtures. Native resize transitions are not covered by WebKit viewport tests.
+Next verifiable step: run the installed-user acceptance guide on a disposable
+Ubuntu 24.04/Fedora graphical VM, including approved/cancelled authorization,
+one writer, a known download on selected/excluded interfaces, and unchanged
+login enablement. Keep those results separate from the component proof above.

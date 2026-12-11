@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { DeviceLocation, originKey, readOrigin, saveOrigin } from "./DestinationMap";
 import { WindowClose } from "./WindowClose";
 import { HistoryStorage } from "./HistoryStorage";
+import { NetworkSettings } from "./NetworkSettings";
 import { PanelSettings } from "./PanelSettings";
 
 const appearanceKey = "traffic-monitor.appearance";
@@ -64,6 +65,7 @@ export function Settings() {
           </fieldset>
           {error && <p className="recording-error" role="alert">{error}</p>}
         </section>
+        <NetworkSettings />
         <PanelSettings />
         <DeviceLocation origin={origin} onChange={(value) => { saveOrigin(value); setOrigin(value); }} />
         <HistoryStorage />

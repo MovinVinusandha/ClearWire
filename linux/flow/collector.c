@@ -8,8 +8,9 @@
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include "event.h"
+#include "scope.h"
 
-_Static_assert(sizeof(struct flow_event) == 72, "unexpected pipe record size");
+_Static_assert(sizeof(struct flow_event) == 128, "unexpected pipe record size");
 
 static volatile sig_atomic_t stopping;
 
@@ -31,8 +32,13 @@ static int forward(void *context, void *data, size_t size)
 
 int main(int argc, char **argv)
 {
-    if (argc != 3 || isatty(STDOUT_FILENO)) {
-        fprintf(stderr, "usage: traffic-monitor-flow BPF_OBJECT CGROUP_DIRECTORY > PIPE\n");
+#ifdef CLEARWIRE_INTERFACE_PROBE
+    int valid_arguments = argc == 3 || argc == 4;
+#else
+    int valid_arguments = argc == 4;
+#endif
+    if (!valid_arguments || isatty(STDOUT_FILENO)) {
+        fprintf(stderr, "usage: traffic-monitor-flow BPF_OBJECT CGROUP_DIRECTORY INTERFACE_CONFIG > PIPE\n");
         return 2;
     }
     if (signal(SIGTERM, stop) == SIG_ERR || signal(SIGINT, stop) == SIG_ERR ||
@@ -46,12 +52,16 @@ int main(int argc, char **argv)
     }
 
     struct bpf_object *object = bpf_object__open_file(argv[1], NULL);
-    struct bpf_link *links[3] = {};
+    struct bpf_link *links[4] = {};
     struct ring_buffer *ring = NULL;
     int status = 1;
     if (!object || bpf_object__load(object))
         goto done;
 
+    int scope_map = bpf_object__find_map_fd_by_name(object, "selection");
+    struct capture_scope applied = {};
+    if (scope_map < 0 || apply_scope(scope_map, argc == 4 ? argv[3] : NULL, &applied, 0))
+        goto done;
     int events = bpf_object__find_map_fd_by_name(object, "events");
     int dropped = bpf_object__find_map_fd_by_name(object, "dropped");
     if (events < 0 || dropped < 0)
@@ -61,12 +71,12 @@ int main(int argc, char **argv)
         goto done;
 
     // Attach owner tracking first. Link FDs automatically detach on process exit.
-    const char *const names[] = { "remember_owner", "ingress", "egress" };
+    const char *const names[] = { "remember_owner", "ingress", "egress", "register_device" };
     for (size_t i = 0; i < sizeof(links) / sizeof(links[0]); ++i) {
         struct bpf_program *program = bpf_object__find_program_by_name(object, names[i]);
         if (!program)
             goto done;
-        links[i] = bpf_program__attach_cgroup(program, group);
+        links[i] = i == 3 ? bpf_program__attach(program) : bpf_program__attach_cgroup(program, group);
         if (!links[i])
             goto done;
     }
@@ -75,11 +85,18 @@ int main(int argc, char **argv)
         goto done;
     }
 
-    __u64 previous = 0;
+    if (acknowledge_scope(&applied, 0)) goto done;
+    __u64 previous = 0, heartbeat = monotonic_ns();
     while (!stopping) {
         struct pollfd output = { .fd = STDOUT_FILENO };
         if (poll(&output, 1, 0) > 0 && output.revents)
             break;
+        if (apply_scope(scope_map, argc == 4 ? argv[3] : NULL, &applied, 1))
+            goto done;
+        if (monotonic_ns() - heartbeat >= 1000000000ULL) {
+            if (acknowledge_scope(&applied, 0)) goto done;
+            heartbeat = monotonic_ns();
+        }
         int result = ring_buffer__poll(ring, 100);
         if (result == -EINTR)
             continue;

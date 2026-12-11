@@ -134,17 +134,25 @@ def history(recorder, db, start, end, *more):
 
 
 def verify(args, db):
+    with tempfile.NamedTemporaryFile(mode="w+t", prefix="clearwire-loopback-scope-") as preference:
+        preference.write("manual\nlo\n")
+        preference.flush()
+        verify_scoped(args, db, preference.name)
+
+
+def verify_scoped(args, db, interface_config):
     def session(capture):
         helper = None
         flags = []
         if args.flow_helper:
-            helper = subprocess.Popen(["sudo", "-n", *args.flow_helper], stdout=subprocess.PIPE)
+            helper = subprocess.Popen(["sudo", "-n", *args.flow_helper, interface_config], stdout=subprocess.PIPE)
             flags.append("--flow-events")
         with tempfile.TemporaryFile(mode="w+t") as log:
             recorder = subprocess.Popen(
                 [args.recorder, "record", "--db", db, *flags],
                 stdin=helper.stdout if helper else subprocess.DEVNULL,
                 stderr=log,
+                env=os.environ | {"CLEARWIRE_INTERFACE_CONFIG": interface_config},
             )
             if helper:
                 helper.stdout.close()
@@ -158,7 +166,7 @@ def verify(args, db):
                     if args.preview and "Recording usage" in progress:
                         time.sleep(0.2)
                         break
-                    mode = "TCP and UDP flow events" if helper else "TCP polling"
+                    mode = "TCP and UDP flow events" if helper else "interface totals only (sampled TCP has no observed interface)"
                     if f"Recording coverage: {mode}" in progress:
                         break
                     assert recorder.poll() is None and time.monotonic() < deadline, progress

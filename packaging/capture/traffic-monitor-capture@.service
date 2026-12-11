@@ -1,0 +1,19 @@
+[Unit]
+Description=ClearWire per-app capture for user %i
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/traffic-monitor/traffic-monitor-capture-control --serve %i
+Restart=on-failure
+RestartSec=2
+KillMode=control-group
+TimeoutStopSec=10
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/run/traffic-monitor
+RuntimeDirectory=traffic-monitor
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes

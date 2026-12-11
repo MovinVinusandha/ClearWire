@@ -45,7 +45,7 @@ pub fn link_class(name: &str) -> Option<&'static str> {
 pub fn main_interface() -> Option<String> {
     let ipv4 = fs::read_to_string("/proc/net/route").unwrap_or_default();
     let ipv6 = fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
-    preferred_route(&ipv4, &ipv6, |name| link_class(name).is_some()).map(str::to_owned)
+    preferred_route(&ipv4, &ipv6, |name| name != "lo").map(str::to_owned)
 }
 
 fn preferred_route<'a>(

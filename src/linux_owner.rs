@@ -63,6 +63,24 @@ fn service(cgroup: &str) -> Option<Service> {
     })
 }
 
+/// Keep user-manager instances distinct even when their unit names match.
+pub(crate) fn service_identity(cgroup: &str) -> Option<String> {
+    let service = service(cgroup)?;
+    let manager = if service.user {
+        let uid = cgroup
+            .lines()
+            .find_map(|line| line.strip_prefix("0::/user.slice/user-"))?
+            .split_once(".slice/")?
+            .0
+            .parse::<u32>()
+            .ok()?;
+        format!("user:{uid}")
+    } else {
+        "system".to_owned()
+    };
+    Some(format!("{manager}:{}", service.name))
+}
+
 fn read_visible<T>(result: io::Result<T>, restricted: &mut bool) -> Option<T> {
     result
         .map_err(|error| {
@@ -189,6 +207,23 @@ pub fn inspect(endpoint: &str) -> io::Result<Inspection> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_identity_includes_the_manager_and_user_uid() {
+        assert_eq!(
+            service_identity("0::/system.slice/example.service"),
+            Some("system:example.service".into())
+        );
+        for uid in [1000, 1001] {
+            assert_eq!(
+                service_identity(&format!(
+                    "0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/example.service"
+                )),
+                Some(format!("user:{uid}:example.service"))
+            );
+        }
+        assert!(service_identity("0::/user.slice/user-1000.slice/session-1.scope").is_none());
+    }
 
     #[test]
     fn rejects_unsupported_transport_and_invalid_addresses_before_lookup() {

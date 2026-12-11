@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""Unprivileged single-writer supervisor for the packaged user service."""
+import os
+import selectors
+import signal
+import socket
+import struct
+import subprocess
+import time
+from pathlib import Path
+
+config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config'))) / 'traffic-monitor'
+interfaces = Path(os.environ.get('CLEARWIRE_INTERFACE_CONFIG', str(config/'interfaces')))
+enabled = interfaces.with_name('per-app-capture')
+address = f'/run/traffic-monitor/{os.getuid()}/events.sock'
+stopping = False
+child = None
+
+def stop(*_):
+    global stopping
+    stopping = True
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+
+def selected():
+    try:
+        return interfaces.read_bytes()
+    except FileNotFoundError:
+        return b'main\n'
+
+def desired():
+    try:
+        return enabled.read_bytes()
+    except FileNotFoundError:
+        return None
+
+failed = None
+try:
+    while not stopping:
+        stream = None
+        enhanced = False
+        requested = desired()
+        if requested and requested != failed:
+            try:
+                stream = socket.socket(socket.AF_UNIX)
+                stream.settimeout(2)
+                stream.connect(address)
+                data = selected()
+                stream.sendall(struct.pack('!I', len(data)) + data)
+                enhanced = True
+            except OSError:
+                if stream:
+                    stream.close()
+                stream = None
+                failed = requested
+        child = subprocess.Popen(['/usr/bin/traffic-monitor', 'record'] + (['--flow-events'] if enhanced else []), stdin=subprocess.PIPE if enhanced else subprocess.DEVNULL)
+        try:
+            with selectors.DefaultSelector() as selector:
+                if stream:
+                    selector.register(stream, selectors.EVENT_READ)
+                while not stopping and child.poll() is None and desired() == requested:
+                    if not enhanced:
+                        time.sleep(.2)
+                        continue
+                    new = selected()
+                    if new != data:
+                        stream.sendall(struct.pack('!I',len(new))+new)
+                        data = new
+                    for key, _ in selector.select(.2):
+                        packet = stream.recv(65536)
+                        if not packet:
+                            raise ConnectionError('Capture stream ended; restoring adapter recording')
+                        child.stdin.write(packet)
+                        child.stdin.flush()
+        except (OSError, ValueError) as error:
+            failed = requested
+            print(error, flush=True)
+        finally:
+            if stream:
+                stream.close()
+            if child.poll() is None:
+                child.terminate()
+            result = child.wait()
+            child = None
+        if result == 75:
+            raise SystemExit(75)
+        if not stopping:
+            time.sleep(.3)
+finally:
+    if child and child.poll() is None:
+        child.terminate(); child.wait()

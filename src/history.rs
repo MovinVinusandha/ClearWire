@@ -60,7 +60,19 @@ pub enum Transport {
     Udp = 17,
 }
 
+pub struct Observation<'a> {
+    pub interface: &'a str,
+    /// Opaque capture-scope and device-lifetime identifier.
+    pub identity: &'a str,
+    pub timestamp_ns: i64,
+    pub main: bool,
+    pub service: Option<&'a str>,
+    pub process_id: u32,
+    pub process_generation: u64,
+}
+
 pub struct AppDelta<'a> {
+    pub observation: Option<Observation<'a>>,
     /// The recorded process name, or no owner if both identity fields are absent.
     pub app: Option<&'a str>,
     pub executable: Option<&'a str>,
@@ -183,6 +195,55 @@ impl Recorder {
             "CREATE INDEX IF NOT EXISTS interface_usage_time ON interface_usage(sampled_at)",
             [],
         )?;
+        let upgraded_table: bool = schema.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_upgrade')",[],|row|row.get(0))?;
+        let upgraded = upgraded_table
+            && schema.query_row(
+                "SELECT EXISTS(SELECT 1 FROM history_upgrade WHERE version=1)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if !upgraded {
+            // Reset and schema marker commit together. Older service-attribution
+            // databases may already have some of these columns.
+            schema.execute_batch("DELETE FROM app_usage; DELETE FROM interface_usage;")?;
+            for (name, definition) in [
+                ("interface", "TEXT"),
+                ("interface_id", "TEXT"),
+                ("observed_ns", "INTEGER"),
+                ("main_selected", "INTEGER NOT NULL DEFAULT 0"),
+                ("service", "TEXT"),
+                ("process_id", "INTEGER"),
+                ("process_generation", "INTEGER"),
+            ] {
+                if !has_column(&schema, name)? {
+                    schema.execute(
+                        &format!("ALTER TABLE app_usage ADD COLUMN {name} {definition}"),
+                        [],
+                    )?;
+                }
+            }
+            for (name, definition) in [
+                ("main_selected", "INTEGER NOT NULL DEFAULT 0"),
+                ("interface_id", "TEXT"),
+            ] {
+                let exists: bool = schema.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name=?1)",[name],|row|row.get(0))?;
+                if !exists {
+                    schema.execute(
+                        &format!("ALTER TABLE interface_usage ADD COLUMN {name} {definition}"),
+                        [],
+                    )?;
+                }
+            }
+            schema.execute_batch("CREATE TABLE IF NOT EXISTS history_upgrade(version INTEGER PRIMARY KEY,reset_at TEXT NOT NULL);
+                INSERT INTO history_upgrade VALUES(1,strftime('%Y-%m-%dT%H:%M:%SZ','now'));")?;
+            eprintln!(
+                "Interface history upgrade: cleared unscoped traffic once; settings preserved"
+            );
+        }
+        schema.execute_batch("CREATE INDEX IF NOT EXISTS app_usage_interface_time ON app_usage(interface, sampled_at);
+            CREATE TABLE IF NOT EXISTS recorder_scope (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            requested TEXT NOT NULL, applied TEXT NOT NULL, helper_revision TEXT, error TEXT, updated INTEGER NOT NULL);")?;
+        schema.execute("DELETE FROM recorder_scope", [])?;
         schema.execute(retention::CREATE_POLICY, [])?;
         schema.commit()?;
         Ok(Self { db, _lock: lock })
@@ -220,32 +281,58 @@ impl Recorder {
         apps: impl Iterator<Item = AppDelta<'a>>,
         interfaces: impl Iterator<Item = (&'a str, Bytes)>,
     ) -> Result<()> {
+        self.write_observed_sample(
+            timestamp,
+            elapsed,
+            apps,
+            interfaces.map(|(name, bytes)| (name, bytes, false, "")),
+        )
+    }
+
+    pub fn write_observed_sample<'a>(
+        &mut self,
+        timestamp: i64,
+        elapsed: Option<Duration>,
+        apps: impl Iterator<Item = AppDelta<'a>>,
+        interfaces: impl Iterator<Item = (&'a str, Bytes, bool, &'a str)>,
+    ) -> Result<()> {
         let elapsed_ns = elapsed
             .map(|duration| i64::try_from(duration.as_nanos()))
             .transpose()?;
         let transaction = self.db.transaction()?;
         {
             let mut insert_app = transaction.prepare_cached(
-                "INSERT INTO app_usage (sampled_at, app, remote, received, sent, transport, executable)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO app_usage (sampled_at, app, remote, received, sent, transport, executable, interface, interface_id, observed_ns, main_selected, service, process_id, process_generation)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             )?;
             for app in apps {
                 let (received, sent) = app.bytes.sql_values()?;
                 insert_app.execute(params![
-                    timestamp,
+                    app.observation
+                        .as_ref()
+                        .map_or(timestamp, |o| o.timestamp_ns / 1_000_000_000),
                     app.app,
                     app.remote.to_string(),
                     received,
                     sent,
                     app.transport as u8,
-                    app.executable
+                    app.executable,
+                    app.observation.as_ref().map(|o| o.interface),
+                    app.observation.as_ref().map(|o| o.identity),
+                    app.observation.as_ref().map(|o| o.timestamp_ns),
+                    app.observation.as_ref().is_some_and(|o| o.main),
+                    app.observation.as_ref().and_then(|o| o.service),
+                    app.observation.as_ref().map(|o| o.process_id),
+                    app.observation
+                        .as_ref()
+                        .map(|o| o.process_generation as i64)
                 ])?;
             }
             let mut insert_interface = transaction.prepare_cached(
-                "INSERT INTO interface_usage (sampled_at, interface, received, sent, elapsed_ns, link_class)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO interface_usage (sampled_at, interface, received, sent, elapsed_ns, link_class, main_selected, interface_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
-            for (interface, bytes) in interfaces {
+            for (interface, bytes, main, identity) in interfaces {
                 let (received, sent) = bytes.sql_values()?;
                 insert_interface.execute(params![
                     timestamp,
@@ -253,7 +340,9 @@ impl Recorder {
                     received,
                     sent,
                     elapsed_ns,
-                    crate::interfaces::link_class(interface)
+                    crate::interfaces::link_class(interface),
+                    main,
+                    format!("{identity}:{interface}")
                 ])?;
             }
         }
@@ -335,6 +424,7 @@ pub struct Snapshot {
     pub bounds: Option<Range>,
     pub period: Option<Range>,
     pub destinations: Vec<Destination>,
+    pub breakdowns: BTreeMap<String, Vec<Destination>>,
     pub interfaces: Vec<String>,
     pub interface_totals: Option<Bytes>,
     pub parent_interfaces: BTreeMap<String, Bytes>,
@@ -405,9 +495,9 @@ impl AppColumns {
             "NULL"
         };
         let identity = if service == "service" && has_column(db, "executable")? {
-            "COALESCE('exe:' || executable, 'name:' || app, 'svc:' || service)"
+            "COALESCE('svc:' || service, 'exe:' || executable, 'name:' || app)"
         } else if service == "service" {
-            "COALESCE('name:' || app, 'svc:' || service)"
+            "COALESCE('svc:' || service, 'name:' || app)"
         } else if has_column(db, "executable")? {
             "COALESCE('exe:' || executable, 'name:' || app)"
         } else {
@@ -750,6 +840,8 @@ fn grouped(source: &str) -> bool {
 // Linux adapter names cannot contain whitespace or a slash. Match whole
 // selection tokens so an adapter selected by both name and class counts once.
 fn interface_filter(db: &Connection, source: &str, parameter: &str) -> rusqlite::Result<String> {
+    if source == MAIN_INTERFACE && db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name='main_selected')", [], |row| row.get::<_,bool>(0))? { return Ok(format!("({parameter} IS NOT NULL AND main_selected=1)")); }
+
     if !grouped(source) {
         return Ok(format!("interface = {parameter}"));
     }
@@ -958,6 +1050,29 @@ fn browse_snapshot(
     include_parent_interfaces: bool,
     calendar_interface: Option<&str>,
 ) -> Result<Snapshot> {
+    browse_snapshot_scoped(
+        path,
+        period,
+        selection,
+        intervals,
+        app_usage_span,
+        include_parent_interfaces,
+        calendar_interface,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn browse_snapshot_scoped(
+    path: &Path,
+    period: Option<Range>,
+    selection: Selection<'_>,
+    intervals: &[Range],
+    app_usage_span: Option<i64>,
+    include_parent_interfaces: bool,
+    calendar_interface: Option<&str>,
+    application_scope: Option<(&str, Option<&str>)>,
+) -> Result<Snapshot> {
     if intervals.len() > 31 || intervals.windows(2).any(|pair| pair[0].to != pair[1].from) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -967,6 +1082,9 @@ fn browse_snapshot(
     }
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     // Keep the bounds, tree and graph on the same committed version during recording.
+    if let Some((scope, interface)) = application_scope {
+        apply_application_scope(&db, scope, interface)?;
+    }
     let view = db.transaction()?;
     let (mut first, mut last): (Option<i64>, Option<i64>) = view.query_row(
         "SELECT (SELECT MIN(sampled_at) FROM app_usage),
@@ -999,6 +1117,7 @@ fn browse_snapshot(
             bounds,
             period: None,
             destinations: Vec::new(),
+            breakdowns: BTreeMap::new(),
             interfaces,
             interface_totals: None,
             parent_interfaces: BTreeMap::new(),
@@ -1027,6 +1146,33 @@ fn browse_snapshot(
         None => 1 + (span - 1) / 120,
     };
     let columns = AppColumns::read(&view)?;
+    let mut breakdowns = BTreeMap::new();
+    if application_scope.is_some() && has_column(&view, "interface")? {
+        let sql = format!("SELECT interface, {} AS identity, {} AS destination, app, SUM(received), SUM(sent), {} AS recorded_service FROM app_usage WHERE sampled_at>=?1 AND sampled_at<?2 GROUP BY interface, identity, destination, app, recorded_service", columns.identity, columns.endpoint, columns.service);
+        let mut statement = view.prepare(&sql)?;
+        let mut rows = statement.query(params![range.from, range.to])?;
+        let mut groups = BTreeMap::<String, AppGroups>::new();
+        while let Some(row) = rows.next()? {
+            if let Some(name) = row.get::<_, Option<String>>(0)? {
+                groups.entry(name).or_default().add(
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(6)?,
+                    Sums([row.get(4)?, row.get(5)?]),
+                )?;
+            }
+        }
+        for (name, group) in groups {
+            breakdowns.insert(name, group.destinations()?);
+        }
+    }
+
+    for name in &interfaces {
+        if application_scope.is_some() {
+            breakdowns.entry(name.clone()).or_default();
+        }
+    }
     let (interface, filter, app, remote) = match selection {
         Selection::Interface(name) => (Some(name), 0, None, None),
         Selection::All => (None, 0, None, None),
@@ -1087,6 +1233,7 @@ fn browse_snapshot(
                 bounds,
                 period: Some(range),
                 destinations: result.destinations,
+                breakdowns,
                 interfaces,
                 interface_totals: None,
                 parent_interfaces,
@@ -1133,6 +1280,7 @@ fn browse_snapshot(
         bounds,
         period: Some(range),
         destinations,
+        breakdowns,
         interfaces,
         interface_totals,
         parent_interfaces,
@@ -1165,6 +1313,33 @@ pub fn write_history(
                 display(bytes.received),
                 display(bytes.sent)
             )?;
+        }
+        writeln!(out, "Application\tRemote destination\tReceived B\tSent B")?;
+        if has_column(&view, "interface")? {
+            let filter = if interface == MAIN_INTERFACE {
+                "main_selected=1"
+            } else {
+                "interface=?3"
+            };
+            let columns = AppColumns::read(&view)?;
+            let sql = format!("SELECT {} AS identity, {}, SUM(received), SUM(sent) FROM app_usage WHERE sampled_at>=?1 AND sampled_at<?2 AND {filter} GROUP BY identity, remote, transport", columns.identity, columns.endpoint);
+            let mut statement = view.prepare(&sql)?;
+            let mut rows = if interface == MAIN_INTERFACE {
+                statement.query(params![from, to])?
+            } else {
+                statement.query(params![from, to, interface])?
+            };
+            while let Some(row) = rows.next()? {
+                writeln!(
+                    out,
+                    "{}\t{}\t{}\t{}",
+                    row.get::<_, Option<String>>(0)?
+                        .unwrap_or_else(|| "Unattributed".into()),
+                    row.get::<_, String>(1)?,
+                    display(row.get(2)?),
+                    display(row.get(3)?)
+                )?;
+            }
         }
         return Ok(());
     }
@@ -1208,10 +1383,272 @@ pub fn default_path() -> io::Result<PathBuf> {
     Ok(state.join("traffic-monitor/usage.sqlite3"))
 }
 
+impl Recorder {
+    pub fn scope_status(
+        &self,
+        requested: &str,
+        applied: &[String],
+        helper_revision: Option<u64>,
+        error: Option<&str>,
+        timestamp: i64,
+    ) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO recorder_scope VALUES(1,?1,?2,?3,?4,?5)",
+            params![
+                requested,
+                applied.join(" "),
+                helper_revision.map(|r| r.to_string()),
+                error,
+                timestamp
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+/// A connection-local view applies the same interface intersection to every
+/// application query (tree, time series, calendar, grouping and map).
+fn apply_application_scope(db: &Connection, source: &str, interface: Option<&str>) -> Result<()> {
+    db.execute_batch("CREATE TEMP TABLE selected_interfaces(name TEXT PRIMARY KEY)")?;
+    let names = source.strip_prefix("Custom:").unwrap_or(source);
+    for name in names.split_whitespace() {
+        db.execute(
+            "INSERT OR IGNORE INTO selected_interfaces VALUES(?1)",
+            [name],
+        )?;
+    }
+    let modern = has_column(db, "interface")?;
+    let filter = if !modern {
+        "0"
+    } else if source == MAIN_INTERFACE {
+        "main_selected=1"
+    } else {
+        "interface IN (SELECT name FROM temp.selected_interfaces)"
+    };
+    db.execute_batch("CREATE TEMP TABLE interface_intersection(name TEXT)")?;
+    if let Some(name) = interface {
+        db.execute("INSERT INTO interface_intersection VALUES(?1)", [name])?;
+    }
+    let intersection = if interface.is_some() {
+        " AND interface IN (SELECT name FROM temp.interface_intersection)"
+    } else {
+        ""
+    };
+    db.execute_batch(&format!(
+        "CREATE TEMP VIEW app_usage AS SELECT * FROM main.app_usage WHERE {filter}{intersection}"
+    ))?;
+    let adapter_filter = if source == MAIN_INTERFACE {
+        "main_selected=1"
+    } else {
+        "interface IN (SELECT name FROM temp.selected_interfaces)"
+    };
+    let has_main: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('interface_usage') WHERE name='main_selected')", [], |row| row.get(0))?;
+    db.execute_batch(&format!("CREATE TEMP VIEW interface_usage AS SELECT rowid, * FROM main.interface_usage WHERE {}{intersection}", if has_main { adapter_filter } else { "0" }))?;
+    Ok(())
+}
+
+pub fn browse_scoped(
+    path: &Path,
+    period: Option<Range>,
+    selection: Selection<'_>,
+    intervals: &[Range],
+    app_usage_span: Option<i64>,
+    scope: &str,
+    interface: Option<&str>,
+) -> Result<Snapshot> {
+    browse_snapshot_scoped(
+        path,
+        period,
+        selection,
+        intervals,
+        app_usage_span,
+        true,
+        Some(scope),
+        Some((scope, interface)),
+    )
+}
+
+/// Current recorder PID, validated by the existing process-generation coverage check.
+pub fn recorder_pid(path: &Path) -> Result<Option<u32>> {
+    if flow_coverage(path)?.is_none() {
+        return Ok(None);
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(db
+        .query_row("SELECT pid FROM recorder_coverage", [], |row| row.get(0))
+        .optional()?)
+}
+
+pub struct ScopeState {
+    pub helper_revision: Option<String>,
+    pub updated: i64,
+    pub requested: String,
+    pub applied: Vec<String>,
+    pub error: Option<String>,
+}
+pub fn scope_state(path: &Path) -> Result<Option<ScopeState>> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(db
+        .query_row(
+            "SELECT requested,applied,error,helper_revision,updated FROM recorder_scope WHERE singleton=1",
+            [],
+            |row| {
+                Ok(ScopeState {
+                    helper_revision: row.get(3)?,
+                    updated: row.get(4)?,
+                    requested: row.get(0)?,
+                    applied: row
+                        .get::<_, String>(1)?
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
+                    error: row.get(2)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn upgrade_resets_once_and_scoped_views_preserve_adapter_app_intersections() -> Result<()> {
+        let path = env::temp_dir().join(format!(
+            "traffic-scope-{}-{}.sqlite",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        let db = Connection::open(&path)?;
+        db.execute_batch("CREATE TABLE app_usage(sampled_at INTEGER,app TEXT,remote TEXT,received INTEGER,sent INTEGER,service TEXT);
+            CREATE TABLE interface_usage(sampled_at INTEGER,interface TEXT,received INTEGER,sent INTEGER);
+            INSERT INTO app_usage(sampled_at,app,remote,received,sent) VALUES(1,'legacy','192.0.2.1:80',100,100);
+            INSERT INTO interface_usage VALUES(1,'legacy0',100,100);
+            CREATE TRIGGER fail_reset BEFORE DELETE ON interface_usage BEGIN SELECT RAISE(ABORT,'fixture failure'); END;
+            CREATE TABLE unrelated(value TEXT); INSERT INTO unrelated VALUES('keep');
+            CREATE TABLE history_retention(id INTEGER PRIMARY KEY,days INTEGER); INSERT INTO history_retention VALUES(1,30);")?;
+        drop(db);
+        assert!(Recorder::open(&path).is_err());
+        let check = Connection::open(&path)?;
+        assert_eq!(
+            check.query_row("SELECT COUNT(*) FROM app_usage", [], |row| row
+                .get::<_, u64>(0))?,
+            1
+        );
+        check.execute_batch("DROP TRIGGER fail_reset")?;
+        drop(check);
+        let mut recorder = Recorder::open(&path)?;
+        assert_eq!(
+            recorder
+                .db
+                .query_row("SELECT COUNT(*) FROM app_usage", [], |row| row
+                    .get::<_, u64>(0))?,
+            0
+        );
+        assert_eq!(storage(&path)?.days, Some(30));
+        assert_eq!(
+            recorder
+                .db
+                .query_row("SELECT value FROM unrelated", [], |row| row
+                    .get::<_, String>(0))?,
+            "keep"
+        );
+        for (name, rx, tx) in [("cw-a", 80, 10), ("cw-b", 20, 5)] {
+            recorder.write_observed_sample(
+                10,
+                Some(Duration::from_secs(1)),
+                [AppDelta {
+                    observation: Some(Observation {
+                        interface: name,
+                        identity: name,
+                        timestamp_ns: 10_000_000_000,
+                        main: name == "cw-a",
+                        service: None,
+                        process_id: 1,
+                        process_generation: 100,
+                    }),
+                    app: Some("client"),
+                    executable: None,
+                    remote: "192.0.2.1:80".parse()?,
+                    transport: Transport::Tcp,
+                    bytes: Bytes {
+                        received: Some(rx),
+                        sent: Some(tx),
+                    },
+                }]
+                .into_iter(),
+                [(
+                    name,
+                    Bytes {
+                        received: Some(rx + 10),
+                        sent: Some(tx + 10),
+                    },
+                    name == "cw-a",
+                    name,
+                )]
+                .into_iter(),
+            )?;
+        }
+        drop(recorder);
+        drop(Recorder::open(&path)?);
+        let range = Range::new(10, 11)?;
+        for (source, expected) in [
+            ("Custom:cw-a", 80),
+            ("Custom:cw-b", 20),
+            ("Custom:cw-a cw-b", 100),
+            (MAIN_INTERFACE, 80),
+        ] {
+            let view = browse_scoped(
+                &path,
+                Some(range),
+                Selection::All,
+                &[range],
+                Some(1),
+                source,
+                None,
+            )?;
+            assert_eq!(
+                view.destinations
+                    .iter()
+                    .map(|r| r.bytes.received.unwrap())
+                    .sum::<u64>(),
+                expected
+            );
+            assert_eq!(
+                view.calendar
+                    .iter()
+                    .map(|r| r.bytes.received.unwrap())
+                    .sum::<u64>(),
+                expected + if source == "Custom:cw-a cw-b" { 20 } else { 10 }
+            );
+        }
+        let intersection = browse_scoped(
+            &path,
+            Some(range),
+            Selection::App(Some("name:client")),
+            &[],
+            Some(1),
+            "Custom:cw-a cw-b",
+            Some("cw-b"),
+        )?;
+        assert_eq!(intersection.destinations[0].bytes.received, Some(20));
+        assert_eq!(
+            intersection.app_usage[0].buckets[0].bytes.received,
+            Some(20)
+        );
+        assert_eq!(
+            Connection::open(&path)?.query_row(
+                "SELECT COUNT(*) FROM history_upgrade",
+                [],
+                |row| row.get::<_, u64>(0)
+            )?,
+            1
+        );
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
 
     #[test]
     fn app_usage_aligns_clipped_slots_and_groups_smaller_apps_once() -> Result<()> {
@@ -1297,6 +1734,7 @@ mod tests {
                 recorder.write(
                     time,
                     [AppDelta {
+                        observation: None,
                         app,
                         executable,
                         transport,
@@ -1421,6 +1859,7 @@ mod tests {
                 recorder.write(
                     time,
                     [AppDelta {
+                        observation: None,
                         app: Some("test-client"),
                         executable: Some(executable),
                         remote: remote.parse()?,
@@ -1535,7 +1974,7 @@ mod tests {
         ));
         let recorder = Recorder::open(&path)?;
         recorder.db.execute_batch(
-            "INSERT INTO interface_usage VALUES
+            "INSERT INTO interface_usage (sampled_at,interface,received,sent,elapsed_ns,link_class) VALUES
           (10,'wifi0',100,10,1000000000,'/wifi'),
           (11,'wifi0',20,2,1000000000,'/wifi'),
           (11,'eth0',30,3,1000000000,'/ethernet'),
@@ -1629,7 +2068,7 @@ mod tests {
             write_history(&path, 10, 13, Some("lo"), &mut output)?;
             assert_eq!(
                 String::from_utf8(output)?,
-                "Interface\tReceived B\tSent B\nlo\t0\t70\n"
+                "Interface\tReceived B\tSent B\nlo\t0\t70\nApplication\tRemote destination\tReceived B\tSent B\n"
             );
 
             let old = browse(&path, Some(period), Selection::Interface("old0"))?;
@@ -1681,6 +2120,7 @@ mod tests {
             recorder.write(
                 11,
                 [AppDelta {
+                    observation: None,
                     app,
                     executable: None,
                     remote: remote.parse()?,
@@ -1696,8 +2136,8 @@ mod tests {
             drop(recorder);
             for range in [None, Some(period)] {
                 let snapshot = browse(&path, range, tcp)?;
-                assert_eq!(snapshot.destinations.len(), 2);
-                assert_eq!(snapshot.buckets, preview.buckets);
+                assert_eq!(snapshot.destinations.len(), 1);
+                assert!(snapshot.buckets.is_empty());
                 let snapshot = browse(&path, range, udp)?;
                 assert_eq!(snapshot.buckets.len(), 1);
                 assert_eq!(snapshot.buckets[0].bytes.received, Some(56));
@@ -1707,7 +2147,7 @@ mod tests {
             let mut output = Vec::new();
             write_history(&path, 10, 12, None, &mut output)?;
             let rows = String::from_utf8(output)?;
-            assert!(rows.contains("fixture\t127.0.0.1:18080\t12\t34\n"));
+            assert!(!rows.contains("fixture\t127.0.0.1:18080\t12\t34\n"));
             assert!(rows.contains("fixture\t127.0.0.1:18080 UDP\t56\t0\n"));
             Ok(())
         })();
@@ -1728,6 +2168,7 @@ mod tests {
                 Recorder::open(&path)?.write(
                     time,
                     [AppDelta {
+                        observation: None,
                         app: Some(name),
                         executable,
                         remote: remote.parse()?,
@@ -1818,6 +2259,7 @@ mod tests {
             let mut recorder = Recorder::open(&path)?;
             assert!(matches!(Recorder::open(&path), Err(error) if error.is::<RecorderBusy>()));
             let row = |app, remote: &str, received, sent| AppDelta {
+                observation: None,
                 app,
                 executable: None,
                 remote: remote.parse().unwrap(),
@@ -1886,7 +2328,7 @@ mod tests {
             write_history(&path, 10, 12, Some("lo"), &mut output)?;
             assert_eq!(
                 String::from_utf8(output)?,
-                "Interface\tReceived B\tSent B\nlo\t140\t140\n"
+                "Interface\tReceived B\tSent B\nlo\t140\t140\nApplication\tRemote destination\tReceived B\tSent B\n"
             );
 
             // The recorder still owns its lock. Match both parts of the

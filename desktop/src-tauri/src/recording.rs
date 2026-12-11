@@ -90,6 +90,18 @@ pub struct Recording {
 }
 
 impl Recording {
+    pub fn owns_worker(&mut self) -> bool {
+        self.reap();
+        self.worker.is_some()
+    }
+    pub fn handoff(&mut self) {
+        self.stop();
+    }
+    pub fn restore_adapter_recording(&mut self, path: &Path) {
+        self.start(path, |recorder, wait| {
+            linux_apps::record(recorder, wait).map_err(|e| e.to_string())
+        });
+    }
     fn reap(&mut self) {
         if self
             .worker

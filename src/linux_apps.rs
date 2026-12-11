@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    history::{AppDelta, Bytes, Recorder, Result, Transport},
+    history::{Bytes, Recorder, Result, Transport},
     linux_flows::{Batch, FlowEvents, CHECK_INTERVAL},
 };
 
@@ -37,6 +37,7 @@ pub(crate) struct Socket {
 struct Owner {
     pid: u32,
     name: String,
+    #[cfg(test)]
     executable: Option<String>,
 }
 
@@ -267,10 +268,11 @@ fn find_owners(proc: &Path, owners: &mut HashMap<u32, Option<Owner>>) -> io::Res
                 let executable = before.filter(|path| process.executable().as_ref() == Some(path));
                 identity = Some((name, executable));
             }
-            *owner = identity.as_ref().map(|(name, executable)| Owner {
+            *owner = identity.as_ref().map(|(name, _executable)| Owner {
                 pid,
                 name: name.clone(),
-                executable: executable.clone(),
+                #[cfg(test)]
+                executable: _executable.clone(),
             });
         }
     }
@@ -350,11 +352,12 @@ fn sample_owners(sockets: &BTreeMap<u64, Socket>) -> HashMap<u32, Option<Owner>>
     owners
 }
 
+#[cfg(test)]
 fn app_deltas<'a>(
     previous: &'a BTreeMap<u64, Socket>,
     current: &'a BTreeMap<u64, Socket>,
     owners: &'a HashMap<u32, Option<Owner>>,
-) -> impl Iterator<Item = AppDelta<'a>> {
+) -> impl Iterator<Item = crate::history::AppDelta<'a>> {
     current.iter().filter_map(|(cookie, socket)| {
         // INET_DIAG_NOCOOKIE means the kernel did not supply a usable identity.
         if *cookie == u64::MAX {
@@ -363,7 +366,8 @@ fn app_deltas<'a>(
         let old = previous.get(cookie)?;
         let bytes = Bytes::delta((old.received, old.sent), (socket.received, socket.sent))?;
         let owner = owners.get(&socket.inode).and_then(Option::as_ref);
-        Some(AppDelta {
+        Some(crate::history::AppDelta {
+            observation: None,
             app: owner.map(|owner| owner.name.as_str()),
             executable: owner.and_then(|owner| owner.executable.as_deref()),
             remote: socket.remote,
@@ -409,18 +413,19 @@ fn interface_deltas<'a>(
 
 /// Sample until the caller declines to wait for the next sample.
 pub fn record(recorder: Recorder, wait: impl FnMut(Duration) -> bool) -> Result<()> {
-    record_samples(recorder, None, wait)
+    record_samples(recorder, None, None, wait)
 }
 
 pub fn record_with_flow_pipe(recorder: Recorder, wait: impl FnMut(Duration) -> bool) -> Result<()> {
-    let events = match FlowEvents::from_stdin() {
-        Ok(events) => Some(events),
+    let (events, failure) = match FlowEvents::from_stdin() {
+        Ok(events) => (Some(events), None),
         Err(error) => {
-            eprintln!("Flow collector unavailable, using TCP polling: {error}");
-            None
+            let message = format!("Flow collector unavailable; adapter totals only: {error}");
+            eprintln!("{message}");
+            (None, Some(message))
         }
     };
-    record_samples(recorder, events, wait)
+    record_samples(recorder, events, failure, wait)
 }
 
 fn drain_flows(
@@ -432,7 +437,10 @@ fn drain_flows(
         if let Err(error) = source.drain(batch) {
             *events = None;
             recorder.set_coverage(false)?;
-            eprintln!("Flow collector stopped, using TCP polling: {error}");
+            batch.failure = Some(format!(
+                "Flow collector stopped; adapter totals only: {error}"
+            ));
+            eprintln!("Flow collector stopped, keeping adapter totals only: {error}");
         }
     }
     Ok(())
@@ -441,32 +449,56 @@ fn drain_flows(
 fn record_samples(
     mut recorder: Recorder,
     mut events: Option<FlowEvents>,
+    failure: Option<String>,
     mut wait: impl FnMut(Duration) -> bool,
 ) -> Result<()> {
     recorder.set_coverage(events.is_some())?;
     let mut batch = Batch::default();
+    batch.failure = failure;
     let mut stopping = false;
     let mut first_sample = true;
-    let mut previous_sockets = BTreeMap::new();
+    let _namespace = std::fs::File::open("/proc/self/ns/net")?;
+    let mut link_changes = LinkChanges::open()?;
+    let session = crate::scope::monotonic_ns();
+    let mut sample_generation = 0_u64;
     let mut previous_interfaces = BTreeMap::new();
+    let mut previous_scope = None;
     let mut previous_interface_sample = None;
     let mut retry_expiry_at = Instant::now();
     loop {
         let started = Instant::now();
         drain_flows(&mut events, &mut batch, &recorder)?;
-        let sockets = if events.is_some() || stopping {
-            BTreeMap::new()
-        } else {
-            match snapshot() {
-                Ok(sockets) => sockets,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                    eprintln!("Skipping interrupted TCP socket sample: {error}");
-                    BTreeMap::new()
-                }
-                Err(error) => return Err(error.into()),
-            }
+        // Sampled socket counters have no packet-path evidence. Keep adapter
+        // totals accurate without presenting global apps as interface traffic.
+        let requested = crate::scope::read();
+        let (scope, config_error) = match requested {
+            Ok(scope) => (scope, None),
+            Err(error) => (
+                crate::scope::Scope {
+                    main: false,
+                    names: Vec::new(),
+                },
+                Some(error.to_string()),
+            ),
         };
-        let interfaces = interface_snapshot()?;
+        if previous_scope.as_ref() != Some(&scope) {
+            previous_interfaces.clear();
+            previous_scope = Some(scope.clone());
+        }
+        let selected = scope.resolved();
+        let mut interfaces = interface_snapshot()?;
+        interfaces.retain(|name, _| selected.contains(name));
+        let mut main_interval_known = true;
+        for index in link_changes.drain() {
+            if index == u32::MAX - 1 {
+                main_interval_known = false;
+            }
+            previous_interfaces.retain(|_, (previous_index, _, _)| {
+                *previous_index != index
+                    && index != u32::MAX
+                    && !(scope.main && index == u32::MAX - 1)
+            });
+        }
         let interface_sample = Instant::now();
         let elapsed = previous_interface_sample
             .replace(interface_sample)
@@ -475,18 +507,49 @@ fn record_samples(
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs()
             .try_into()?;
-        let owners = sample_owners(&sockets);
-        let main = crate::interfaces::main_interface();
-        let main_sample = interface_deltas(&previous_interfaces, &interfaces)
-            .find(|(name, _)| Some(*name) == main.as_deref())
-            .map(|(_, bytes)| (crate::history::MAIN_INTERFACE, bytes));
-        recorder.write_sample(
+        let applied = batch.applied.clone();
+        let helper = applied.as_ref().filter(|state| {
+            state.names.len() == state.expected as usize
+                && state
+                    .last_seen
+                    .is_some_and(|seen| seen.elapsed() < Duration::from_secs(4))
+        });
+        let error = config_error.as_deref().or(batch.failure.as_deref()).or_else(|| {
+            if events.is_some() && helper.is_none_or(|state| state.revision != scope.revision() || state.error) {
+                Some("The flow helper has not applied the requested interfaces. Check its interface-config path and logs.")
+            } else { None }
+        });
+        let flow_revision = helper.map(|state| state.revision);
+        let applied_names = if events.is_some() {
+            helper.map_or(&[][..], |state| state.names.as_slice())
+        } else {
+            selected.as_slice()
+        };
+        recorder.scope_status(
+            &scope.text(),
+            applied_names,
+            flow_revision,
+            error,
+            timestamp,
+        )?;
+        let current_main = crate::interfaces::main_interface();
+        let namespace = std::fs::read_link("/proc/self/ns/net")?;
+        let identity = format!("{}:{session}:{sample_generation}", namespace.display());
+        recorder.write_observed_sample(
             timestamp,
             elapsed,
-            app_deltas(&previous_sockets, &sockets, &owners).chain(batch.deltas()),
-            interface_deltas(&previous_interfaces, &interfaces).chain(main_sample),
+            batch.deltas(),
+            interface_deltas(&previous_interfaces, &interfaces).map(|(name, bytes)| {
+                (
+                    name,
+                    bytes,
+                    main_interval_known && current_main.as_deref() == Some(name),
+                    identity.as_str(),
+                )
+            }),
         )?;
-        batch = Batch::default();
+        batch.clear_traffic();
+        batch.applied = applied;
         if stopping {
             return Ok(());
         }
@@ -494,7 +557,7 @@ fn record_samples(
             let coverage = if events.is_some() {
                 "TCP and UDP flow events"
             } else {
-                "TCP polling"
+                "interface totals only (sampled TCP has no observed interface)"
             };
             eprintln!("Recording coverage: {coverage}");
             first_sample = false;
@@ -505,14 +568,14 @@ fn record_samples(
                 retry_expiry_at = started + Duration::from_secs(5);
             }
         }
-        previous_sockets = sockets;
+        sample_generation += 1;
         previous_interfaces = interfaces;
         loop {
             let remaining = Duration::from_secs(1).saturating_sub(started.elapsed());
             let delay = if events.is_some() {
                 remaining.min(CHECK_INTERVAL)
             } else {
-                remaining
+                remaining.min(Duration::from_millis(100))
             };
             if !wait(delay) {
                 if events.is_none() && batch.is_empty() {
@@ -521,11 +584,103 @@ fn record_samples(
                 stopping = true;
                 break;
             }
+            // Catch a brief A -> B -> A preference change between counter
+            // samples too. Never fold bytes from that unselected gap into A.
+            if !crate::scope::read().is_ok_and(|current| current == scope) {
+                previous_interfaces.clear();
+            }
             drain_flows(&mut events, &mut batch, &recorder)?;
             if started.elapsed() >= Duration::from_secs(1) {
                 break;
             }
         }
+    }
+}
+
+/// Link notifications invalidate baselines even when an index is deleted and
+/// reused between samples. A netlink overflow invalidates every index.
+struct LinkChanges(std::os::fd::OwnedFd);
+impl LinkChanges {
+    fn open() -> io::Result<Self> {
+        use std::os::fd::FromRawFd;
+        // SAFETY: owned nonblocking netlink socket and fully initialized address.
+        unsafe {
+            let fd = libc::socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+                libc::NETLINK_ROUTE,
+            );
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let socket = Self(std::os::fd::OwnedFd::from_raw_fd(fd));
+            let mut address: libc::sockaddr_nl = std::mem::zeroed();
+            address.nl_family = libc::AF_NETLINK as u16;
+            address.nl_groups = 1 | 0x40 | 0x400;
+            if libc::bind(
+                fd,
+                (&address as *const libc::sockaddr_nl).cast(),
+                std::mem::size_of_val(&address) as u32,
+            ) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(socket)
+        }
+    }
+    fn drain(&mut self) -> Vec<u32> {
+        use std::os::fd::AsRawFd;
+        let mut changed = Vec::new();
+        let mut buffer = [0_u8; 65536];
+        loop {
+            // SAFETY: buffer is writable and the descriptor remains owned.
+            let count = unsafe {
+                libc::recv(
+                    self.0.as_raw_fd(),
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len(),
+                    0,
+                )
+            };
+            if count < 0 {
+                if io::Error::last_os_error().kind() != io::ErrorKind::WouldBlock {
+                    changed.push(u32::MAX);
+                }
+                break;
+            }
+            if count == 0 {
+                break;
+            }
+            let mut offset = 0;
+            while offset + 16 <= count as usize {
+                let length =
+                    u32::from_ne_bytes(buffer[offset..offset + 4].try_into().unwrap()) as usize;
+                if length < 16 || offset + length > count as usize {
+                    changed.push(u32::MAX);
+                    break;
+                }
+                let kind = u16::from_ne_bytes(buffer[offset + 4..offset + 6].try_into().unwrap());
+                if matches!(kind, 16 | 17) && length >= 32 {
+                    changed.push(u32::from_ne_bytes(
+                        buffer[offset + 20..offset + 24].try_into().unwrap(),
+                    ));
+                }
+                if kind == 4 {
+                    changed.push(u32::MAX);
+                }
+                if matches!(kind, 24 | 25)
+                    && length >= 28
+                    && buffer[offset + 17] == 0
+                    && buffer[offset + 18] == 0
+                    && buffer[offset + 20] == 254
+                    && buffer[offset + 23] == 1
+                {
+                    changed.push(u32::MAX - 1);
+                }
+                offset += (length + 3) & !3;
+            }
+        }
+        changed
     }
 }
 

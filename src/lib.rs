@@ -10,3 +10,6 @@ mod linux_process;
 
 #[cfg(target_os = "linux")]
 pub mod linux_owner;
+
+#[cfg(target_os = "linux")]
+pub mod scope;

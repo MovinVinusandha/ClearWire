@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>ClearWire</vendor>
+  <action id="io.traffic_monitor.capture">
+    <description>Manage ClearWire per-app capture</description>
+    <message>Allow persistent ClearWire TCP and UDP capture for your user and user services on selected interfaces until you disable it?</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/traffic-monitor/traffic-monitor-capture-control</annotate>
+  </action>
+</policyconfig>

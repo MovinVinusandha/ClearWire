@@ -8,9 +8,11 @@ use std::{
 use gtk::prelude::{CssProviderExt, GtkWindowExt, StyleContextExt, WidgetExt};
 use tauri::Manager;
 
+mod capture;
 mod geolocation;
 mod labels;
 mod map_input;
+mod network;
 mod owner;
 mod panel;
 mod recording;
@@ -139,6 +141,7 @@ struct AppSeries {
 #[serde(rename_all = "camelCase")]
 struct History {
     path: String,
+    breakdowns: HashMap<String, Vec<Destination>>,
     bounds: Option<Period>,
     period: Option<Period>,
     destinations: Vec<Destination>,
@@ -170,6 +173,7 @@ impl ReadError {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn read_history(
     app: tauri::AppHandle,
     path: Option<PathBuf>,
@@ -178,6 +182,7 @@ async fn read_history(
     calendar: Option<Vec<Period>>,
     app_usage_span: Option<i64>,
     parent_scope: Option<bool>,
+    interface_filter: Option<String>,
 ) -> Result<History, ReadError> {
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = app.path().app_data_dir().ok();
@@ -190,6 +195,7 @@ async fn read_history(
             app_usage_span,
             database,
             parent_scope.unwrap_or(false),
+            interface_filter.as_deref(),
         )?;
         let (send, receive) = mpsc::sync_channel(1);
         app.run_on_main_thread(move || {
@@ -215,6 +221,7 @@ async fn read_history(
     .map_err(ReadError::from_error)?
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read(
     path: Option<PathBuf>,
     period: Option<Period>,
@@ -223,6 +230,7 @@ fn read(
     app_usage_span: Option<i64>,
     database: std::sync::Arc<geolocation::Databases>,
     parent_scope: bool,
+    interface_filter: Option<&str>,
 ) -> Result<History, ReadError> {
     let path = match path {
         Some(path) => path,
@@ -251,7 +259,11 @@ fn read(
         }
         _ => None,
     };
+    let scope = traffic_monitor::scope::read()
+        .map_err(ReadError::from_error)?
+        .source();
     let selection = match &target {
+        Target::All if app_usage_span.is_none() => Selection::Interface(&scope),
         Target::All => Selection::All,
         Target::App { app } => Selection::App(app.as_deref()),
         Target::Endpoint { app, remote } => Selection::Endpoint(app.as_deref(), remote),
@@ -268,16 +280,23 @@ fn read(
         .map(|period| Range::new(period.from, period.to))
         .collect::<Result<Vec<_>, _>>()
         .map_err(ReadError::from_error)?;
-    let snapshot = match period {
-        Some(range) if parent_scope => {
-            let interface = match selection {
-                Selection::Interface(name) => Some(name),
-                _ => None,
-            };
-            history::browse_parent(&path, range, &calendar, interface)
-        }
-        _ => history::browse_timeline(&path, period, selection, &calendar, app_usage_span),
-    }
+    let intersection = interface_filter.or_else(|| match &target {
+        Target::Interface { name } if name != &scope => Some(name.as_str()),
+        _ => None,
+    });
+    let snapshot = history::browse_scoped(
+        &path,
+        period,
+        if parent_scope {
+            Selection::All
+        } else {
+            selection
+        },
+        &calendar,
+        app_usage_span,
+        &scope,
+        intersection,
+    )
     .map_err(ReadError::from_error)?;
     const MAX_UTC: i64 = 253_402_300_799; // 9999-12-31 23:59:59 UTC
     if [snapshot.bounds, snapshot.period]
@@ -289,16 +308,33 @@ fn read(
             "timestamp outside the supported UTC date range",
         ));
     }
-    let source = match &target {
-        Target::Interface { name } if parent_scope => Some(name.as_str()),
-        _ => None,
-    };
     Ok(History {
         path: label,
+        breakdowns: snapshot
+            .breakdowns
+            .into_iter()
+            .map(|(name, rows)| {
+                (
+                    name,
+                    rows.into_iter()
+                        .map(|row| Destination {
+                            app: row.app,
+                            host_names: labels::destination(&row.remote),
+                            server: labels::server(&row.remote),
+                            location: Some(geolocation::locate(&row.remote, &database)),
+                            remote: row.remote,
+                            process_names: row.process_names,
+                            services: row.services,
+                            bytes: row.bytes.into(),
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
         bounds: snapshot.bounds.map(Period::from),
         period: snapshot.period.map(Period::from),
-        interfaces: source.map_or_else(Vec::new, |name| panel::custom_interfaces(&path, name)),
-        source_label: panel::source_label(source),
+        interfaces: snapshot.interfaces,
+        source_label: panel::source_label(Some(&scope)),
         interface_totals: snapshot.interface_totals.map(ByteCounts::from),
         parent_interfaces: snapshot
             .parent_interfaces
@@ -411,8 +447,15 @@ fn show_framed_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 async fn open_settings(
     app: tauri::AppHandle,
     settings: tauri::State<'_, SettingsWindow>,
+    section: Option<String>,
 ) -> Result<(), String> {
-    show_settings(app, settings, String::new()).await
+    show_settings(
+        app,
+        settings,
+        String::new(),
+        section.as_deref() == Some("capture"),
+    )
+    .await
 }
 
 fn present_window(window: &tauri::WebviewWindow, token: &str) -> tauri::Result<()> {
@@ -428,10 +471,14 @@ async fn show_settings(
     app: tauri::AppHandle,
     settings: tauri::State<'_, SettingsWindow>,
     token: String,
+    capture: bool,
 ) -> Result<(), String> {
     // Serialize creation outside the synchronous IPC callback on Linux.
     let _guard = settings.0.lock().map_err(|error| error.to_string())?;
     if let Some(window) = app.get_webview_window("settings") {
+        if capture {
+            window.eval("location.hash='per-app-capture'; window.dispatchEvent(new Event('hashchange'))").map_err(|e|e.to_string())?;
+        }
         return app
             .run_on_main_thread(move || {
                 let _ = present_window(&window, &token);
@@ -441,7 +488,14 @@ async fn show_settings(
     let window = tauri::WebviewWindowBuilder::new(
         &app,
         "settings",
-        tauri::WebviewUrl::App("index.html?window=settings".into()),
+        tauri::WebviewUrl::App(
+            if capture {
+                "index.html?window=settings#per-app-capture"
+            } else {
+                "index.html?window=settings"
+            }
+            .into(),
+        ),
     )
     .title("Traffic Monitor Settings")
     .decorations(false)
@@ -494,6 +548,8 @@ fn main() {
             owner::inspect_owner,
             open_settings,
             panel::panel_settings,
+            network::network_settings,
+            capture::per_app_capture,
             panel::panel_context,
             locate_device,
             map_input::set_map_bounds,

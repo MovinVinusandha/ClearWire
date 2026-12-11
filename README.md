@@ -16,6 +16,20 @@ Open **Traffic Monitor** from the application menu or run `traffic-monitor-deskt
 traffic-monitor --help
 ```
 
+### Enable per-app capture from Settings
+
+Open **Settings → Network Interfaces → Per-app capture** and click **Enable per-app capture**. Approve the system's graphical authorization dialog. No compiler, libbpf headers, source checkout, or terminal command is needed with a complete installed package. Settings shows Starting, then **Active** only after the attached helper's acknowledgements reach the unprivileged recorder. Active remains visible while idle. The applied names follow the same system-main or manual selection used throughout ClearWire.
+
+The authorization covers **this user's applications and user services**, including future sign-ins until disabled. It excludes system services and other users. The root broker only starts the package-installed helper and prebuilt BPF object, validates interface names as bounded data, and attaches to `/sys/fs/cgroup/user.slice/user-UID.slice`. It never accepts a privileged executable, object, cgroup path, database path, or shell command from the desktop. The desktop and SQLite writer stay unprivileged. An external collector's unknown scope is labelled separately.
+
+Enabling hands an existing packaged or desktop-owned recorder over to the packaged background supervisor while retaining one database writer. Independently started recorders are left running and must be stopped before activation. Graphical activation also refuses config/history environment overrides that differ from the recorder login session, so a handoff cannot silently capture a different interface preference or database. Units with explicit config/history Environment overrides or EnvironmentFiles must be returned to the standard installed configuration before this handoff; ClearWire leaves those overrides untouched. **Disable per-app capture** revokes the feature's persistent socket authorization, detaches its helper, and continues adapter totals. Your existing recorder start-at-login choice is unchanged. A cancelled or denied authorization leaves working recording unchanged. Helper/stream failure falls back to adapter totals; **Retry** starts another attempt. Closing Settings or the desktop does not stop the managed background recorder.
+
+Only newly observed traffic gains application attribution. Earlier adapter-only history cannot be divided among apps. Empty lists explain whether capture is off, failed/missing, active but idle, or the selected interval has no recorded per-app data. **Open Settings** goes directly to the control. Missing or unsafe components are listed in diagnostics; reinstall the package through your software installer. Where GNOME Software is installed, Settings offers **Open Software to repair**.
+
+Supported prerequisites: systemd with cgroup v2 and a normal graphical user login, a functioning polkit authorization agent, kernel BTF (`/sys/kernel/btf/vmlinux`), permitted BPF loading and the existing cgroup/fentry hooks. Kernel lockdown or container policy can still prevent attachment. The Ubuntu package depends on the libbpf runtime and polkit; it includes `/usr/libexec/traffic-monitor/{traffic-monitor-flow,collector.bpf.o,traffic-monitor-capture-control,traffic-monitor-session}`, the system capture socket/service template, and polkit policy. Development headers are needed only when building the package.
+
+Build Ubuntu 24.04 amd64 packages with `sh scripts/build-linux-preview.sh`. Build Fedora RPMs with `sh scripts/build-fedora-preview.sh` after installing the normal Rust/Tauri build prerequisites plus `clang`, `gcc`, `pkgconf-pkg-config`, and `libbpf-devel`. The Fedora build fails with an explicit prerequisite message when headers are absent. Install the resulting package using your graphical software installer; do not elevate a source-tree helper. See [the acceptance guide](docs/PER_APP_CAPTURE_ACCEPTANCE.md) for the real graphical authorization test and the distinction from namespace component checks.
+
 ### Record with the installed preview
 
 Recording and login startup are opt-in. The desktop opens the timeline on the elapsed part of the current local clock hour. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
@@ -35,7 +49,7 @@ systemctl --user enable traffic-monitor.service
 
 Both the background service and foreground `traffic-monitor record` use the same [default history database](#record-and-query-local-usage). Use one recorder for that database. See the [service command table](#record-in-the-background-on-linux) for status, stop, and login disablement.
 
-The default service records sampled TCP by application and endpoint. Connections that start and finish between samples can be missed. See [enhanced recording](#enable-enhanced-tcp-and-udp-recording) for optional TCP and UDP coverage. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
+With per-app capture off, the default service records selected-adapter totals. Sampled TCP cannot prove a packet interface, so it does not supply per-interface application rows. See [enhanced recording](#enable-enhanced-tcp-and-udp-recording) for optional TCP and UDP coverage. Interface history uses kernel interface counters and includes UDP, other protocols, and packet overhead. Compare a CLI and desktop reading using the same selection and the exact same UTC interval, including Start and excluding End.
 
 ### Show traffic in the Linux panel
 
@@ -53,15 +67,23 @@ Sign out and back in if GNOME has yet to discover the extension. With ClearWire 
 
 Click the rates in the GNOME top bar to open the native traffic menu below the indicator. Click again, click outside, or press Escape to dismiss it. The extension supports GNOME Shell 45 and later through version 51. The traffic overview is available through this extension on GNOME Wayland and GNOME X11.
 
-**Main interface** is the default for new setups in the main window and panel. The recorder follows the preferred Wi-Fi or Ethernet default route, using IPv4 when available and IPv6 otherwise. This history begins after updating the recorder. **Automatic** adds traffic across all Wi-Fi and Ethernet adapters. VPNs, bridges and loopback are excluded from Automatic. In **Settings → Panel indicator → Network usage**, choose **Custom adapters** to combine all Wi-Fi, all Ethernet, or individual Wi-Fi and Ethernet adapters. Selecting an adapter individually and through its group counts it once. The recorder saves each adapter’s byte counters as deltas about once a second. The panel shows the latest measured speed and the selected calendar period’s usage. Group history starts with the updated recorder. Older samples can still be selected by the name of an available Wi-Fi or Ethernet adapter. The sidebar and panel menu identify the current connection in Main interface mode. Its historical totals include whichever adapter was preferred at the time of each sample. Custom shows the selected adapters individually in the sidebar, alongside their combined total. All connections stays available beside the selected adapter and shows recorded applications across the computer. Its totals are separate from the adapter counters.
+**Settings → Network Interfaces** controls recording and every history view. Choose **System main interface** (the default), which follows the lowest-metric usable IPv4 default route and falls back to IPv6, or **Selected interfaces**, with one or several named adapters. VPN and virtual devices are available. Missing manually selected devices stay selected and show Unavailable; the last selected checkbox cannot be cleared. With no default route, main-interface capture records nothing. Changes also apply while the desktop is closed.
 
-**Recorded applications** remains available as a traffic source. It averages global observed application bytes over five seconds, including services and Unattributed. A dash represents an unavailable direction. **Recording stopped** and **Traffic unavailable** describe recorder and database state. Both sources use a five-minute graph with five-second buckets and one scale for both directions. Unrecorded buckets leave gaps. The graph refreshes while the menu is open.
+Main-interface history follows the adapter preferred when each observation was made, including selected-adapter recordings. It does not move earlier bytes to a newly preferred device. A counter interval spanning an unresolved default-route transition is excluded from main-interface history rather than assigned to a guessed device. Named-adapter totals remain available.
+
+The common preference is `${XDG_CONFIG_HOME:-$HOME/.config}/traffic-monitor/interfaces`. The CLI recorder, desktop, and panel read it independently. `CLEARWIRE_INTERFACE_CONFIG=/absolute/path` overrides that path for isolated runs. The format is `main` followed by a newline, or `manual` followed by newline-separated interface names. Settings writes it atomically. Existing named panel selections migrate to this file; group selections resolve to currently available named devices. Invalid preferences fail closed and can be corrected in Settings. Settings reports applied names and an error if the enhanced helper has not acknowledged the requested preference.
+
+Adapter counters provide selected-interface usage and root Speed. Enhanced TCP/UDP observations provide the scoped application tree, App Usage, Map, and app/service Speed. Summary shows each adapter's sent/received counters and separately ranks its observed applications/services over the detail interval. Click an adapter's application to select that intersection; **All apps on selected interfaces** restores the full scope. The bottom-left calendar always shows **Adapter usage** over the parent interval, independent of application selection. Domain, country, and server grouping use the same scope.
+
+Multiple-device totals are **traffic observed across those adapters**. A VPN and its underlying device may both observe a transfer; their individual breakdowns remain available. Interface counters include headers and other protocols, while application rows contain observed payloads and may have coverage gaps. ClearWire does not subtract the two measurements to invent an Unattributed remainder. Unattributed rows contain actual packet observations whose owner was unavailable.
+
+The panel uses this same preference for measured speed, its five-minute graph, and calendar-period adapter totals. Recording stopped and Traffic unavailable remain distinct states. The old Automatic / Recorded applications display-only choices have been replaced by the shared capture preference.
 
 The totals below the graph use the same local calendar period and inclusive-start, exclusive-end boundaries as the main window’s calendar. Application totals match the sidebar Sent and Received strips. Interface totals match the corresponding interface history for that period. The current period moves with the local calendar. An explicitly selected past period stays pinned across restarts. Changing the traffic source in Settings updates the main calendar. Selecting a tree row scopes the center chart and Summary. The Sent and Received figures are read-only.
 
 Closing the main window leaves an enabled indicator running while the GNOME extension is active. Use **Open ClearWire** to reopen the main window, **Settings** to adjust preferences, or **Quit ClearWire** in the panel menu to exit the UI. The independently managed recorder and its login startup setting are preserved.
 
-For a synthetic accounting comparison against a release build, run `/usr/bin/python3 scripts/verify-panel.py` with PyGObject and WebKitWebDriver. The fixture uses temporary preferences and history and checks the D-Bus data read by the menu.
+For a synthetic accounting comparison against a release build, run `/usr/bin/python3 scripts/verify-scoped-ui.py` with PyGObject and WebKitWebDriver. The fixture uses temporary preferences and history and checks the D-Bus data read by the menu.
 
 ### Migrate a manually installed recorder
 
@@ -170,7 +192,7 @@ After building the CLI and production desktop, run `python3 scripts/verify-owner
 
 #### Browse calendar usage and bandwidth
 
-The pink Sent and blue Received strips and calendar columns at the bottom of the sidebar show all observed application usage over the parent period, including processes, services, and **Unattributed**. They stay the same when you change the tree selection or narrow the detail interval. Interface rows show their own parent-period kernel counters. The strips use decimal B, KB, MB, and GB, with exact bytes on inspection.
+The pink Sent and blue Received strips and calendar columns at the bottom of the sidebar show selected-adapter counter usage over the parent period. They stay the same when you change the tree selection or narrow the detail interval. Interface rows show their own parent-period kernel counters. The strips use decimal B, KB, MB, and GB, with exact bytes on inspection.
 
 **This Hour** divides the current clock hour into five-minute intervals. The calendar picker also offers Day (local hours), Week (Monday through Sunday), Month (calendar dates), and Year (calendar months). The chart uses local calendar boundaries, including daylight-saving changes, and looks up exact UTC intervals including Start and excluding End. Use the arrows in the bottom row to browse one calendar period at a time. Use **−** to choose a broader scale, **+** to choose a finer scale, or the middle button to pick a scale directly. **Return to Current Period** opens the full available current period.
 
@@ -368,6 +390,8 @@ For a temporary test, run the following and start the loopback download above in
 
 ```sh
 work=$(mktemp -d)
+printf 'manual\nlo\n' > "$work/interfaces"
+export CLEARWIRE_INTERFACE_CONFIG="$work/interfaces"
 db="$work/usage.sqlite3"
 from=$(date +%s)
 cargo run --locked -- record --db "$db"
@@ -379,13 +403,12 @@ cargo run --locked -- history --db "$db" --from "$from" --to "$to" --interface l
 
 The range includes `--from` and excludes `--to`, both in Unix seconds. Each delta belongs to the time of its newer sample. The default history query groups by application, transport, and remote IP and port, including the IPv6 scope when present. The desktop tree and map destination details identify TCP and UDP explicitly. CLI history keeps the preview format, with a `UDP` suffix on UDP endpoints. It reports received and sent bytes separately. An empty result prints only the heading. If a returned group's byte direction has no measured delta, it shows `unavailable`.
 
-For sampled TCP, each delta uses the lowest visible owning PID at the newer sample. The recorder matches descriptors and reads the process name and executable through the same open `/proc` process directory, which guards against PID reuse during lookup. If the owner is visible but the executable path cannot be verified, history groups those bytes by the recorded process name. If no owner is visible, history records the bytes under **Unattributed**. When a process exits before sampling, already committed rows keep their original identity. The collector can miss a short connection completely or record counters for a surviving socket without a visible owner.
-
-CLI history appends a verified executable path in brackets. Older process-name-only rows keep their original totals in the process-name group. Browsing an older archive in the desktop or CLI uses read-only queries. The recorder adds the optional executable column when it opens an archive for writing.
+Enhanced observations keep their captured creator name even if the process exits before userspace can verify an executable. A verified executable path groups process restarts; service cgroup evidence is retained when the creator is still verifiable. Legacy archives can still be queried read-only by the CLI, but starting the updated recorder performs the one-time scope upgrade below.
 
 ### Recording coverage
 
-The default recorder polls about once a second and uses the first reading of each socket cookie as a baseline. It also starts a new baseline after a recorder restart, a missed socket sample, a reconnect with a new cookie, or a missing or decreased counter in that direction. Traffic during these gaps, before the first sample, or after the last sample is absent from socket history. Short connections can escape socket polling entirely. An interrupted diagnostic dump breaks socket continuity while interface collection continues. A fatal diagnostic error stops recording and keeps previously committed samples.
+The unprivileged recorder samples selected adapter counters about once a second. Newly selected or reappearing devices start with a fresh baseline; link notifications invalidate a baseline on deletion/recreation, including reuse of a numeric index. It does not assign sampled TCP socket totals to adapters. The separate live `--apps` diagnostic still polls TCP sockets; it is not an interface-attributed recording source. Short-lived sockets and UDP application payloads require the enhanced collector below.
+
 
 Use `--interface NAME` to query separate interface deltas by name. Each interface starts with a baseline. A different interface index under the same name starts a new baseline as well. Interface data includes traffic that socket polling missed, UDP, packet overhead and other traffic visible to the interface. Choose one interface for a transfer that crosses a VPN and its underlying device to avoid counting the same traffic twice. Loopback increments both interface directions for the same packets. Application and interface totals use different counters and their sampling windows can differ slightly.
 
@@ -401,23 +424,41 @@ sudo apt install clang libbpf-dev pkg-config build-essential
 systemctl --user stop traffic-monitor.service
 sudo -v
 sudo -n ./target/linux-flow/traffic-monitor-flow ./target/linux-flow/collector.bpf.o \
-    "/sys/fs/cgroup/user.slice/user-$(id -u).slice" |
+    "/sys/fs/cgroup/user.slice/user-$(id -u).slice" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/traffic-monitor/interfaces" |
     traffic-monitor record --flow-events
 ```
 
-The CLI reports **TCP and UDP flow events** when the helper is attached. The desktop shows **TCP + UDP (eBPF)** while that recorder owns the database. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
+The CLI reports **TCP and UDP flow events** when the helper is attached. Settings identifies enhanced TCP/UDP coverage while that recorder owns the database. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **adapter totals only**. Fallback never assigns global application counters to an interface. Run a new helper for each recorder session. The helper detaches with the pipe closed. The ordinary installed user service supplies selected-adapter totals only.
+
+#### One-time history upgrade and common scope
+
+The first updated recorder startup atomically clears legacy application and adapter traffic samples and records a schema-upgrade marker. Older rows cannot prove an observed interface. The same transaction adds the new observation columns; a failed migration rolls back the deletion. Settings, appearance, panel preferences, recorder enablement, retention policy, and unrelated database tables/files are preserved. Normal startup and preference changes never repeat this reset. Newly recorded traffic survives recorder restarts.
+
+To independently check one adapter over an exact half-open UTC interval, query seconds since the Unix epoch:
+
+```sh
+traffic-monitor history --db /absolute/path/usage.sqlite3 \
+    --interface cw-a --from 1796882189 --to 1796882190
+```
+
+The output contains adapter counters followed by application/service payload rows, with Sent and Received reported independently. Start is included and End is excluded. Use identical boundaries and adapter selection for CLI and desktop comparisons.
+
+Pass the **same absolute interface-config path** to the privileged helper and recorder. The packaged service and SQLite writer need no privilege. Installed users enable enhanced background capture through Settings; the privileged broker owns attachment and the user supervisor feeds the existing `record --flow-events` path. The manual pipeline below is for source diagnostics. The desktop never loads BPF or receives extra capabilities. The helper's cgroup subtree and network namespace define the supported application capture scope; forwarded/raw traffic and foreign namespaces are outside it. A recorder rejects a helper from a different network namespace.
+
+The helper checks configuration and default routes about every 100 ms, replaces the BPF selection atomically, and acknowledges the applied selection even while idle. Adapter sampling is about once per second; a switch establishes a new baseline and can leave a small measurement gap before the first new-device sample. Queued observations keep their packet-time interface and selection epoch. Cgroup ingress/egress hooks supply observed device and namespace identity. A device-registration tracing hook distinguishes index reuse. BTF and the `register_netdevice` tracing hook are required (verified on Ubuntu 24.04, Linux 6.8.0-1070-azure).
 
 #### Enhanced counter semantics
 
 - Each direction counts TCP or UDP payload bytes in socket-associated packets seen at the cgroup IP ingress and egress hooks. IP and transport headers, TCP ACKs and FINs with no payload, and other protocols contribute no bytes. TCP retransmissions and duplicate arrivals count when they pass the hooks. Receive can precede an application read, and the kernel or network may still drop a packet after a hook. QUIC is recorded as UDP.
 - IPv4 and IPv6 addresses and ports come from each packet. An unconnected UDP socket can therefore have separate rows for each peer, including its replies. Loopback has one observation for each local socket, and sent and received are relative to that socket.
 - The helper captures the socket creator’s process name, PID, process start time, and executable device and inode at socket creation. The recorder uses the start time and file identity to verify the live executable before it records a path. If the creator exits before that lookup or the recorder cannot read the executable, the captured process name still survives. Verified paths already cached survive exit. Accepted TCP sockets inherit the listening socket’s attribution. A shared or passed socket keeps its creator’s attribution. Sockets created before attachment or missing owner data appear under **Unattributed**. Rebuild the helper and its BPF object together with the recorder because the event format changed.
-- The recorder commits batches about once per second and timestamps each batch at the sample time. Enhanced TCP replaces TCP polling while the helper is active. Interface counters remain independent. Historic sampled TCP and packet-based TCP can appear together in a time range and retain their respective semantics.
+- The recorder commits about once per second and groups payload observations into one-second observation-time buckets, retaining their packet-time adapter and selection epoch. Interface counters remain independent. No global sampled TCP application totals are mixed into scoped history.
 - When the kernel event ring fills, the helper writes `traffic-monitor-flow: lost N packet events` to stderr. If the recorder's per-sample endpoint limit fills, it writes `Flow collector: lost N events above the endpoint batch limit`. Either message means application totals can be low while interface counters continue independently. Bytes cannot be reconstructed from dropped events, downtime, or unflushed batches after a crash. Packets without a supported socket or transport header are outside enhanced coverage. This includes raw or forwarded traffic, fragments presented to the hook before reassembly, and IPv6 extension chains beyond the parser's six-header limit.
 
 #### Reproduce the coverage check
 
-Use Python 3 on Linux. The fixture creates two concurrent named clients and exercises an unconnected UDP socket with two IPv4 peers, a connected IPv6 UDP socket, and a short TCP exchange on the same IPv4 port as one UDP peer. It compares the exact CLI rows, checks loopback separately, and restarts the recorder without sending traffic to check for replay. Run from the repository root. On a systemd desktop, the scope isolates the eBPF fixture from unrelated processes in the login slice.
+Use Python 3 on Linux. The fixture uses an isolated loopback-only preference for its helper and recorder, creates two concurrent named clients, and exercises an unconnected UDP socket with two IPv4 peers, a connected IPv6 UDP socket, and a short TCP exchange on the same IPv4 port as one UDP peer. It compares the exact CLI rows, checks loopback separately, and restarts the recorder without sending traffic to check for replay. Run from the repository root. On a systemd desktop, the scope isolates the eBPF fixture from unrelated processes in the login slice.
 
 ```sh
 cargo build --release --locked
@@ -438,3 +479,94 @@ For the default collector, run `python3 scripts/flow-fixture.py --recorder "$PWD
 1. Share the UI and history model across platforms, with native collectors for Windows and macOS.
 
 See [the contributor workflow](CONTRIBUTING.md), [AI project guide](AGENTS.md), and [session history](docs/SESSIONS.md).
+
+### Interface attribution prerequisite probe
+
+This diagnostic probe remains available independently of production recording.
+It opens no history database. The production fixture below verifies capture
+filtering and the recorder through their normal entry points.
+
+The diagnostic fixture below tests the existing cgroup packet parser with raw
+`ifindex`, `ingress_ifindex`, and monotonic observation timestamps. It uses one
+client PID concurrently over two veth devices in an isolated network namespace,
+with distinct known TCP and UDP payloads. Each peer has a separate namespace.
+It rejects cross-interface attribution and prints expected/observed payload
+bytes, Linux adapter-counter deltas, and exact half-open UTC and monotonic
+intervals in nanoseconds. Adapter counters include overhead and remain separate
+from payload counts. It opens no history database and preserves preferences and
+recorder enablement.
+
+On a Linux system with root, cgroup v2, BPF loading enabled, Clang, libbpf development
+files, Python 3, systemd, and iproute2 (including `nsenter` from util-linux):
+
+```sh
+python3 scripts/interface-hook-fixture.py --self-test
+python3 scripts/interface-hook-fixture.py --build-only target/interface-hook-probe
+sudo systemd-run --scope --unit=clearwire-interface-fixture -- \
+    python3 "$PWD/scripts/interface-hook-fixture.py" --run "$PWD/target/interface-hook-probe"
+```
+
+In a root-capable container without systemd as PID 1, use a disposable cgroup
+instead. Run from the repository root after building the probe:
+
+```sh
+sudo sh -s -- "$PWD" <<'SH'
+set -eu
+root=$1
+group=/sys/fs/cgroup/clearwire-interface-fixture-$$
+mkdir "$group"
+trap 'rmdir "$group"' EXIT
+sh -c 'echo $$ > "$1/cgroup.procs"; exec python3 "$2" --run "$3"' sh \
+    "$group" "$root/scripts/interface-hook-fixture.py" "$root/target/interface-hook-probe"
+SH
+```
+
+The dedicated scope limits the privileged helper to fixture processes. The
+network namespaces disappear when the processes exit; no host adapters or routes
+are changed. The probe binaries have a distinct pipe header and cannot be used
+with `record --flow-events`. `LIBBPF_CFLAGS` and `LIBBPF_LIBS` can supply compiler
+and linker flags when libbpf has no pkg-config metadata.
+
+The decoder self-test uses constructed records only. Compilation or that check
+alone does not prove live attribution. A successful live run proves only the
+fixture's TCP/UDP veth paths in their known namespaces. The production helper additionally retains namespace and device-generation
+identity. Physical Wi-Fi and VPN paths still require hardware verification.
+
+The Ubuntu 24.04 Codespace run on December 10, 2026 passed all eight directional
+payload checks for one process using both devices concurrently. See
+[the session results](docs/SESSIONS.md#2026-12-10--prove-packet-hook-association-over-two-veth-paths)
+for exact bytes, intervals, checks, and remaining limits. In a PID namespace,
+the fixture verifies the captured process start time before matching BPF's
+initial-namespace PID; it does not treat the container-local PID as that ID.
+
+### Reproduce production scope verification
+
+After `cargo build --release --locked`, run the fixture below from a root-capable Linux environment with cgroup v2, BPF, libbpf development files, Clang, iproute2, util-linux, and Python 3. It creates disposable network namespaces and only synthetic endpoints. Use a fresh output directory each time.
+
+```sh
+sudo sh -s -- "$PWD" <<'SH'
+set -eu
+root=$1
+group=/sys/fs/cgroup/clearwire-interface-fixture-$$
+mkdir "$group"
+trap 'rmdir "$group"' EXIT
+sh -c 'echo $$ > "$1/cgroup.procs"; exec /usr/bin/python3 "$2" --recorder "$3" --output "$4"' sh \
+    "$group" "$root/scripts/verify-interface-scope.py" \
+    "$root/target/release/traffic-monitor" "$root/target/interface-scope-proof"
+SH
+```
+
+The JSON report includes exact payload assertions, half-open UTC nanosecond intervals, separate Linux adapter-counter deltas, CLI breakdowns, selection changes while the desktop is absent, route failover, no-route behavior, disconnect/reconnect, device-index reuse, unresolved ownership, synthetic system-service cgroup evidence, and recorder restart/duplicate-writer checks. Service cgroup evidence is not a claim that Codespaces runs a systemd service manager.
+
+After a production desktop build, run `dbus-run-session -- /usr/bin/python3 scripts/verify-scoped-ui.py` in an X11 session (or under `xvfb-run -a`). Set `CLEARWIRE_UI_BINARY=/usr/bin/traffic-monitor-desktop` and `CLEARWIRE_RECORDER_BINARY=/usr/bin/traffic-monitor` to check the installed package. The isolated synthetic database checks the 80 MB / 20 MB same-application split, app/interface intersections, calendar, Speed, App Usage, Map, Settings persistence, panel D-Bus rates/graph/calendar, and compact layout. Screenshots land in ignored `target/interface-scope-review/`. The fixture reloads at each requested window size because WebKitWebDriver viewport changes can leave stylesheet media queries stale; it verifies the rendered layouts, not native interactive resize transitions.
+
+To reconcile the actual completed fixture database against raw SQL, the CLI, and the installed UI over a matching UTC interval, make a readable copy of the synthetic database, then run:
+
+```sh
+sudo install -o "$(id -u)" -g "$(id -g)" -m 600 \
+    target/interface-scope-proof/scope-fixture.sqlite3 target/captured-for-ui.sqlite3
+xvfb-run -a dbus-run-session -- /usr/bin/python3 scripts/verify-recorded-scope-ui.py \
+    --db target/captured-for-ui.sqlite3
+```
+
+This check uses the recorded adapter totals and application rankings as independent SQL expectations and verifies the installed app's tree, calendar, Speed, app/interface selection, App Usage, and Map. The separate UI fixture also verifies panel rates, recent graph, calendar totals, and 1360×900, 900×650, and minimum 640×515 layouts.

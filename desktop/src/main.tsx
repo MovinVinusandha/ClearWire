@@ -1,3 +1,4 @@
+import { CaptureEmpty } from "./CaptureSettings";
 import { ConnectionDetails, ProcessInspector } from "./ProcessInspector";
 import { invoke } from "@tauri-apps/api/core";
 import { WindowClose } from "./WindowClose";
@@ -10,7 +11,8 @@ import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { groupingKey, groupings, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
 import { AppUsageChart } from "./AppUsageChart";
-import { mainInterface, trafficSourceKey, type PanelStatus } from "./PanelSettings";
+import type { NetworkStatus } from "./NetworkSettings";
+import { mainInterface, trafficSourceKey } from "./PanelSettings";
 import { CalendarUsage } from "./CalendarUsage";
 import { calendarAnchor, calendarFrame, calendarKey, calendarRequest, readCalendar } from "./calendarSelection";
 import { calendarLabel, calendarScales, calendarStart, samePeriod, scaleName,
@@ -96,9 +98,9 @@ function RangeControls({ scale, parent, current, onChoose, onReturn }: {
   );
 }
 
-function RankedTraffic({ title, rows, selected, onSelect }: {
+function RankedTraffic({ title, rows, selected, onSelect, period, interfaces }: {
   title: string; rows: { target: Target; bytes: ByteCounts }[];
-  selected: string; onSelect: (target: Target) => void;
+  selected: string; onSelect: (target: Target) => void; period?: Period; interfaces?: string;
 }) {
   const ranking = [...rows].sort((first, second) => {
     const order = volume(second.bytes) - volume(first.bytes);
@@ -130,20 +132,18 @@ function RankedTraffic({ title, rows, selected, onSelect }: {
             </li>
           ))}
         </ol>
-      ) : <p className="muted">No recorded traffic to rank.</p>}
+       ) : <CaptureEmpty period={period} interfaces={interfaces} />}
     </details>
   );
 }
 
-function Summary({ history, ranking, totals, selection, onSelect, onWindowError }: {
-  history?: History; ranking?: History; totals?: ByteCounts;
+function Summary({ history, totals, selection, onSelect, onWindowError }: {
+  history?: History; totals?: ByteCounts;
   selection: Target; onSelect: (target: Target) => void; onWindowError: (message: string) => void;
 }) {
   const catalog = destinationsFor(history?.destinations ?? [], selection.kind === "interface" ? ALL : selection);
   const period = history?.period;
-  const applications = useMemo(() => [...byApplication(ranking?.destinations ?? [])].map(([app, rows]) => ({
-    target: applicationTarget(app, rows, ranking?.applications ?? {}), bytes: sumBytes(rows),
-  })), [ranking]);
+
   const scopedApps = byApplication(catalog);
   const selectedApp = selection.kind === "group" ? selection.application
     : selection.kind === "app" || selection.kind === "endpoint" ? selection : undefined;
@@ -155,7 +155,6 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
     inspected.appLabel ??= selectedApp.appLabel;
     if (!inspected.processNames?.length) inspected.processNames = selectedApp.processNames;
   }
-  const currentApp = selectedApp ? targetKey({ kind: "app", app: selectedApp.app }) : targetKey(selection);
   const context = targetName(selection);
   const detail = targetDetail(selection);
 
@@ -172,6 +171,7 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
           <div className="window-drag" data-tauri-drag-region />
           <WindowClose name="Traffic" onError={onWindowError} />
         </div>
+        <p className="summary-source">{history?.sourceLabel}</p>
         {selection.kind !== "app" && <p className="summary-name" translate="no"><span>{context}</span></p>}
         {detail && <p className="summary-detail muted" translate="no">{detail}</p>}
       </header>
@@ -204,8 +204,15 @@ function Summary({ history, ranking, totals, selection, onSelect, onWindowError 
             </dl>
           ) : <p className="muted">No interval loaded.</p>}
         </details>
-        <RankedTraffic title="Top Applications" rows={applications} selected={currentApp}
-          onSelect={onSelect} />
+        {history && !history.destinations.length && <CaptureEmpty period={history.period ?? undefined} interfaces={history.sourceLabel} />}
+        <button type="button" className="scope-reset" onClick={() => onSelect(ALL)}>All apps on selected interfaces</button>
+        {history && Object.entries(history.breakdowns).sort(([a],[b]) => a.localeCompare(b)).map(([name, rows]) => <section className="interface-breakdown" key={name} aria-label={`Interface ${name}`}>
+          <h3>{name}</h3>
+          <p className="muted">Adapter sent {usageBytes(history.parentInterfaces[name]?.sent ?? null)} · received {usageBytes(history.parentInterfaces[name]?.received ?? null)}</p>
+          <RankedTraffic title="Observed applications and services" period={history.period ?? undefined} interfaces={name} selected={targetKey(selection)} onSelect={onSelect}
+            rows={[...byApplication(rows)].map(([app, observations]) => ({ target: { ...applicationTarget(app, observations, history.applications), interface: name }, bytes: sumBytes(observations) }))} />
+        </section>)}
+        <p className="muted">Application payloads exclude headers and unsupported traffic. No remainder is inferred from adapter counters.</p>
       </div>
     </aside>
   );
@@ -217,21 +224,28 @@ function sourceTarget(name: string | null): Target {
 
 function App() {
   const [calendarSource, setCalendarSource] = useState<string | null>(mainInterface);
+  const [networkStatus, setNetworkStatus] = useState<NetworkStatus>();
   const [{ target, filter }, setScope] = useState(() => {
     const target = sourceTarget(mainInterface);
     return { target, filter: target };
   });
   useEffect(() => {
     let active = true;
-    void invoke<PanelStatus>("panel_settings").then(({ preferences }) => {
-      if (!active) return;
-      setCalendarSource(preferences.interface);
-      setScope((current) => {
-        if (targetKey(current.target) !== targetKey(sourceTarget(mainInterface))) return current;
-        const target = sourceTarget(preferences.interface);
-        return { target, filter: target };
-      });
-    }).catch(console.error);
+    let previous: string | undefined;
+    async function refresh() {
+      try {
+        const status = await invoke<NetworkStatus>("network_settings");
+        if (!active) return;
+        setNetworkStatus(status);
+        if (status.source === previous) return;
+        previous = status.source;
+        setCalendarSource(status.source);
+        const target = sourceTarget(status.source);
+        setScope({ target, filter: target });
+        setPaused(undefined);
+      } catch (error) { console.error(error); }
+    }
+    void refresh(); const timer = setInterval(refresh, 1000);
     function sync(event: StorageEvent) {
       if (event.key !== trafficSourceKey) return;
       const target = sourceTarget(event.newValue);
@@ -242,6 +256,7 @@ function App() {
     window.addEventListener("storage", sync);
     return () => {
       active = false;
+      clearInterval(timer);
       window.removeEventListener("storage", sync);
     };
   }, []);
@@ -357,7 +372,7 @@ function App() {
       }
       if (row) {
         const path = rowPath(row, next, "application").slice(0, 1);
-        next = { ...path[0].target, path };
+        next = { ...path[0].target, path, interface: next.interface };
       }
       setSearch("");
       expose(next);
@@ -371,7 +386,7 @@ function App() {
   }
 
   function openAppView(next: "usage" | "map") {
-    if (target.kind === "interface") select(ALL);
+    if (target.kind === "interface") select({ ...ALL, interface: target.name === calendarSource ? undefined : target.name });
     setNavigation(undefined);
     setView(next);
   }
@@ -394,15 +409,16 @@ function App() {
       });
       if (index >= 0) {
         const step = path[index];
-        const retained = { ...step.target, path: path.slice(0, index + 1), endpoint: step.endpoint };
+        const retained = { ...step.target, path: path.slice(0, index + 1), endpoint: step.endpoint, interface: selection.interface };
         expose(retained);
         setTarget(retained);
         setSelectionAnnouncement(`Selected ${targetName(retained)}.`);
         return;
       }
     }
-    expose(ALL);
-    select(ALL);
+    const retained = { ...ALL, interface: selection.interface };
+    expose(retained);
+    select(retained);
   }
 
   function resetDetail() {
@@ -461,7 +477,7 @@ function App() {
       setRevealLocation((previous) => previous + 1);
     }
   }
-  const currentTotals = selection.kind === "interface"
+  const currentTotals = selection.kind === "interface" || (selection.kind === "all" && !showUsage && !showMap)
     ? history?.interfaceTotals ?? { received: null, sent: null }
     : sumBytes(selectedDestinations);
 
@@ -524,6 +540,7 @@ function App() {
           )}
           footer={(
             <footer className="source-footer" aria-label={calendarSource ?? "Recorded applications"}>
+              <p className="muted adapter-usage-label">Adapter usage</p>
               <CalendarUsage scale={calendar.scale} now={now} columns={columns}
                 data={parentHistory?.calendar} detail={detail ? visibleDetail : null} onDetail={chooseColumn} />
               <RangeControls scale={calendar.scale} parent={parent} current={currentStart}
@@ -542,12 +559,14 @@ function App() {
               <button type="button" aria-pressed={!showMap && !showUsage}
                 onClick={() => { setNavigation(undefined); setView("speed"); }}>Speed</button>
               <button type="button" aria-pressed={showUsage}
-                onClick={() => openAppView("usage")} title="Recorded app traffic across all adapters">App Usage</button>
+                onClick={() => openAppView("usage")} title="Observed applications on selected interfaces">App Usage</button>
               <button type="button" aria-pressed={showMap}
                 onClick={() => openAppView("map")}>Map</button>
             </div>
             <div className="window-drag" data-tauri-drag-region />
           </div>
+
+          {networkStatus?.error && <p className="recording-error" role="alert">{networkStatus.error}</p>}
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {selectionAnnouncement}
           </div>
@@ -578,7 +597,7 @@ function App() {
               </div>
               <p className="chart-context">
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
-                {calendarSource && selection.kind !== "interface" && <span>All adapters</span>}
+                {calendarSource && selection.kind !== "interface" && <span>Selected interfaces</span>}
                 {graphPeriod && <span title={periodLabel(graphPeriod)}>{periodLabel(graphPeriod)}</span>}
               </p>
               <RecordingControls />
@@ -629,7 +648,7 @@ function App() {
               overview={navigatorParent.from === parent.from ? parentHistory : undefined} onChange={changeDetail} onReset={resetDetail} />
           </>}
         </main>
-        <Summary history={history} ranking={history ?? detailRead.previous} totals={history ? currentTotals : undefined}
+        <Summary history={history} totals={history ? currentTotals : undefined}
           selection={selection} onSelect={(target) => select(target, true)} onWindowError={setWindowError} />
         {windowError && <p className="window-error" role="alert">{windowError}</p>}
       </div>

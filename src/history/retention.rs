@@ -172,23 +172,18 @@ mod tests {
         let path = dir.join("usage.sqlite3");
         let result = (|| -> Result<()> {
             assert_eq!(storage(&path)?.bytes, None);
+            drop(Recorder::open(&path)?);
             let db = Connection::open(&path)?;
-            // Reproduce the schema from before retention existed.
+            // Exercise expiry on the current schema; upgrade is tested separately.
             db.execute_batch(
-                "CREATE TABLE app_usage (sampled_at INTEGER NOT NULL, app TEXT, remote TEXT NOT NULL,
-                                         received INTEGER, sent INTEGER);
-                 CREATE INDEX app_usage_time ON app_usage (sampled_at);
-                 CREATE TABLE interface_usage (sampled_at INTEGER NOT NULL, interface TEXT NOT NULL,
-                                               received INTEGER, sent INTEGER);
-                 CREATE INDEX interface_usage_name_time ON interface_usage (interface, sampled_at);
-                 WITH RECURSIVE batch(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM batch WHERE n < 2050)
-                 INSERT INTO app_usage SELECT 99, 'test', '192.0.2.1:80', 9, 8 FROM batch;
-                 INSERT INTO interface_usage SELECT sampled_at, 'test0', received, sent FROM app_usage;
-                 INSERT INTO interface_usage VALUES (99, 'other0', 9, 8);
-                 INSERT INTO app_usage VALUES (100, 'test', '192.0.2.1:80', 0, 4),
+                "WITH RECURSIVE batch(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM batch WHERE n < 2050)
+                 INSERT INTO app_usage (sampled_at,app,remote,received,sent) SELECT 99, 'test', '192.0.2.1:80', 9, 8 FROM batch;
+                 INSERT INTO interface_usage (sampled_at,interface,received,sent) SELECT sampled_at, 'test0', received, sent FROM app_usage;
+                 INSERT INTO interface_usage (sampled_at,interface,received,sent) VALUES (99, 'other0', 9, 8);
+                 INSERT INTO app_usage (sampled_at,app,remote,received,sent) VALUES (100, 'test', '192.0.2.1:80', 0, 4),
                                               (101, 'test', '192.0.2.1:80', NULL, 5),
                                               (101, NULL, '192.0.2.1:80', 7, NULL);
-                 INSERT INTO interface_usage VALUES (100, 'test0', 0, 4), (101, 'test0', NULL, 5);",
+                 INSERT INTO interface_usage (sampled_at,interface,received,sent) VALUES (100, 'test0', 0, 4), (101, 'test0', NULL, 5);",
             )?;
             let before = fs::read(&path)?;
             assert_eq!(storage(&path)?.days, None);
@@ -273,7 +268,7 @@ mod tests {
             write_history(&path, 100, 102, Some("test0"), &mut output)?;
             assert_eq!(
                 String::from_utf8(output)?,
-                "Interface\tReceived B\tSent B\ntest0\t0\t9\n"
+                "Interface\tReceived B\tSent B\ntest0\t0\t9\nApplication\tRemote destination\tReceived B\tSent B\n"
             );
 
             set_retention(&path, Some(1), None)?;

@@ -132,7 +132,12 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
         &interface,
         move |_, sender, _, _, method, args, call| {
             let panel = ui.state::<Panel>();
-            let preferences = panel.preferences.lock().unwrap().clone();
+            let mut preferences = panel.preferences.lock().unwrap().clone();
+            preferences.interface = Some(
+                traffic_monitor::scope::read()
+                    .map(|scope| scope.source())
+                    .unwrap_or_else(|_| "Custom:".into()),
+            );
             match method {
                 "GetState" => {
                     let (scale, anchor) = panel
@@ -206,7 +211,7 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
                             open_main(app, token).await
                         } else {
                             let settings = app.state::<crate::SettingsWindow>();
-                            crate::show_settings(app.clone(), settings, token).await
+                            crate::show_settings(app.clone(), settings, token, false).await
                         }
                     });
                     glib::MainContext::default().spawn_local(async move {
@@ -262,8 +267,10 @@ pub(crate) fn source_label(source: Option<&str>) -> String {
     let adapter_label = |name: &str| {
         let kind = if link_class(name) == Some("/wifi") {
             "Wi-Fi"
-        } else {
+        } else if link_class(name) == Some("/ethernet") {
             "Ethernet"
+        } else {
+            "Interface"
         };
         format!("Current {kind} ({name})")
     };
@@ -297,35 +304,16 @@ pub(crate) fn source_label(source: Option<&str>) -> String {
                 _ => "Ethernet adapters".into(),
             }
         }
-        Some(source) if source.starts_with("Custom:") => "Custom adapters".into(),
+        Some(source) if source.starts_with("Custom:") => format!(
+            "Observed across {}",
+            source[7..]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" + ")
+        ),
         Some(name) => name.into(),
         None => String::new(),
     }
-}
-
-pub(crate) fn custom_interfaces(path: &std::path::Path, source: &str) -> Vec<String> {
-    let Some(tokens) = source.strip_prefix("Custom:") else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-    for token in tokens.split_whitespace() {
-        if matches!(token, "/wifi" | "/ethernet") {
-            names.extend(
-                history::recorded_external_interfaces(path, Some(token)).unwrap_or_default(),
-            );
-            names.extend(
-                traffic_monitor::interfaces::snapshot()
-                    .unwrap_or_default()
-                    .into_keys()
-                    .filter(|name| traffic_monitor::interfaces::link_class(name) == Some(token)),
-            );
-        } else {
-            names.push(token.to_owned());
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
 }
 
 pub(crate) fn external_interfaces(path: &std::path::Path) -> Vec<String> {
@@ -361,27 +349,11 @@ fn load_preferences(app: &AppHandle) {
                 Some(name) => Some(name.to_owned()),
             },
         };
-        if let (Ok(path), Some(source)) =
-            (history::default_path(), preferences.interface.as_deref())
-        {
-            let names = external_interfaces(&path);
-            let is_external = |name: &str| names.iter().any(|item| item == name);
-            if let Some(tokens) = source.strip_prefix("Custom:") {
-                let kept: Vec<_> = tokens
-                    .split_whitespace()
-                    .filter(|token| matches!(*token, "/wifi" | "/ethernet") || is_external(token))
-                    .collect();
-                if !tokens.is_empty() {
-                    preferences.interface = Some(if kept.is_empty() {
-                        SYSTEM_TRAFFIC.into()
-                    } else {
-                        format!("Custom:{}", kept.join(" "))
-                    });
-                }
-            } else if !matches!(source, SYSTEM_TRAFFIC | MAIN_INTERFACE) && !is_external(source) {
-                preferences.interface = Some(SYSTEM_TRAFFIC.into());
-            }
-        }
+        preferences.interface = Some(
+            traffic_monitor::scope::read()
+                .map(|scope| scope.source())
+                .unwrap_or_else(|_| "Custom:".into()),
+        );
         *app.state::<Panel>().preferences.lock().unwrap() = preferences;
     }
 }
@@ -399,22 +371,12 @@ pub fn panel_settings(app: AppHandle, value: Option<Preferences>) -> Result<Sett
     let path = history::default_path().map_err(|error| error.to_string())?;
     let interfaces = external_interfaces(&path);
     let mut preferences = state.preferences.lock().unwrap();
-    if let Some(value) = value {
-        if let Some(name) = value.interface.as_deref() {
-            let valid = if let Some(tokens) = name.strip_prefix("Custom:") {
-                tokens == tokens.split_whitespace().collect::<Vec<_>>().join(" ")
-                    && tokens.split_whitespace().all(|token| {
-                        matches!(token, "/wifi" | "/ethernet")
-                            || interfaces.iter().any(|name| name == token)
-                    })
-            } else {
-                matches!(name, SYSTEM_TRAFFIC | MAIN_INTERFACE)
-                    || interfaces.iter().any(|item| item == name)
-            };
-            if !valid {
-                return Err("Choose an available or recorded adapter.".into());
-            }
-        }
+    if let Some(mut value) = value {
+        value.interface = Some(
+            traffic_monitor::scope::read()
+                .map_err(|e| e.to_string())?
+                .source(),
+        );
         let path = config_file(&app).map_err(|error| error.to_string())?;
         fs::create_dir_all(path.parent().expect("config directory"))
             .map_err(|error| error.to_string())?;
@@ -440,6 +402,11 @@ pub fn panel_settings(app: AppHandle, value: Option<Preferences>) -> Result<Sett
         *preferences = value;
     }
     let available = state.host.lock().unwrap().is_some();
+    preferences.interface = Some(
+        traffic_monitor::scope::read()
+            .map_err(|e| e.to_string())?
+            .source(),
+    );
     Ok(Settings {
         preferences: preferences.clone(),
         available,

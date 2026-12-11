@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add Linux Settings → Per-app capture with graphical authorization, packaged BPF components, current-user scope, live attachment/consumption health, background single-writer handoff, retry and disable with adapter-total fallback. Explain missing per-app data in scoped history and preserve the recorder login preference.
+
+- Share system-main or selected-interface recording preferences across the CLI recorder, desktop, and panel. Enhanced TCP/UDP observations retain packet-time interface, namespace, and device-generation identity; sampled mode provides adapter totals without guessing application interface usage.
+- Scope the tree, calendar, Speed, App Usage, Map, Summary rankings, and panel to the shared interface selection. Summary supports adapter ∩ application selection and separate sent/received rankings.
+- Reset legacy traffic history once in an atomic upgrade while preserving settings, retention, and unrelated data. Add per-interface CLI application breakdowns and reproducible Linux capture/UI fixtures.
+
 - Keep all recorded apps visible alongside the selected adapter and label the separate app view All adapters.
 
 - Show the current network in the sidebar and panel menu, and show individual adapter rows only for the Custom selection.
