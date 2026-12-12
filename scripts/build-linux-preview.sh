@@ -59,6 +59,7 @@ const config = {
         recommends: ["dbus-user-session"],
         files: {
           ...extensionFiles,
+          "/usr/share/doc/traffic-monitor/copyright": repo + "/LICENSE",
           "/usr/bin/traffic-monitor": repo + "/target/release/traffic-monitor",
           "/usr/lib/systemd/user/traffic-monitor.service": stage + "/traffic-monitor.service",
         },
