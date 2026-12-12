@@ -117,26 +117,23 @@ The script uses both Cargo lockfiles and the npm lockfile. It builds both execut
 
 ## Fedora RPM preview
 
-Build on Fedora with stable Rust, Node.js 22.12 or later, npm, and the native build dependencies:
+The downloadable preview targets **Fedora 45 x86_64**. Open [Actions → Fedora Preview RPM](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml), select a successful run for `main`, and download `traffic-monitor-fedora-45-x86_64-<source-commit>` from **Artifacts** at the bottom of the run summary. The summary records the package filename, SHA-256 and source commit. Sign in to GitHub to download the ZIP.
+
+Extract the ZIP into a fresh directory, then verify and install the RPM from that directory.
 
 ```sh
-sudo dnf install gcc gcc-c++ pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel
-./scripts/build-fedora-preview.sh
-```
-
-This uses the Cargo and npm lockfiles and writes the RPM, size and SHA-256 to ignored `target/fedora-preview/`. It packages the same components as the Ubuntu preview: desktop, recorder CLI, launcher/icon, opt-in user service and ClearWire Panel (extension version 3, GNOME 45–51). No enhanced-capture helper is included. The default RPM release is `0.preview.2.fc<Fedora release>`; pass a different release as the script's first argument. For the same Version, `0.preview.2.fc45` sorts before `0.preview.3.fc45`, then the final `1.fc45`.
-
-On Fedora 45 x86_64, install the local file with DNF; Rust, Node.js and a checkout are not needed on the destination:
-
-```sh
-sudo dnf install ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm
+unzip traffic-monitor-fedora-45-x86_64-*.zip -d fedora-preview
+cd fedora-preview
+sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-monitor-*.rpm
 traffic-monitor --help
 ```
+
+The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 3, GNOME 45–51).
 
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
 
 ```sh
-sudo sh -s -- ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm <<'SH'
+sudo sh -s -- ./traffic-monitor-*.rpm <<'SH'
 set -eu
 preview_home=$(mktemp -d)
 trap 'rm -rf "$preview_home"' EXIT
@@ -175,7 +172,26 @@ sudo dnf remove traffic-monitor
 systemctl --user daemon-reload
 ```
 
-Removal clears package-owned files and preserves user history and preferences. See [Fedora preview verification](docs/FEDORA_RECORDING_STARTUP.md) for the exact artifact and the checks completed, including any remaining graphical or login checks.
+Removal clears package-owned files and preserves user history and preferences. See [Fedora preview verification](docs/FEDORA_RECORDING_STARTUP.md) for the earlier local RPM evidence.
+
+### Verify the installed Fedora artifact
+
+Use a disposable Fedora GNOME VM or test account with a real graphical login, a systemd user session, and fresh history. Record the Fedora and GNOME Shell versions, run URL, artifact name, source commit, and verified checksum. Launch **Traffic Monitor** from GNOME Applications and run these checks with synthetic traffic only.
+
+1. **App list.** Start recording in **Settings → Recording**. Run a rate-limited TCP transfer with a known program, such as `curl` against a test server, lasting several sampling intervals. Under **All connections**, confirm the program appears and its usage increases. Record the program, interval, and byte change.
+2. **GNOME top bar.** Enable the packaged extension and the panel indicator as described above. Open the indicator menu and confirm its graph or speed responds to the transfer. Compare sent and received totals with the bottom-left totals in the main window for the same calendar period, allowing for refresh timing and rounding.
+3. **Recording after login.** Enable **Start automatically at login** and record a baseline. Log out of the disposable session, log back in, and generate traffic before opening the app. Confirm the service was already active, the new traffic and baseline are both present, and only one recorder is running. Then disable startup, log out and back in again, and confirm the recorder stays stopped before opening the app.
+
+### Build the Fedora preview locally
+
+Build on Fedora with stable Rust, Node.js 22.12 or later, and npm.
+
+```sh
+sudo dnf install gcc gcc-c++ pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel
+./scripts/build-fedora-preview.sh
+```
+
+The script uses the Cargo and npm lockfiles and writes the RPM to the ignored `target/fedora-preview/` directory. It prints the package size and SHA-256. The default RPM release is `0.preview.2.fc<Fedora release>`. Pass a different release as the first argument for a local build. For the same Version, `0.preview.2.fc45` sorts before `0.preview.3.fc45`, then the final `1.fc45`.
 
 ## Record and browse traffic on Linux
 

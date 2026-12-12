@@ -661,3 +661,11 @@ Verified handoff RPM `traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm`, 9,667,
 Revalidation passed: root/desktop formatting and locked Clippy, 18 root + 10 desktop Rust tests, both locked release builds, npm ci, TypeScript, three calendar tests, the installed startup-setting regression and panel fixture, script/example syntax and invalid-Release rejection, RPM metadata/checksum/payload/import inspection and git diff --check. Packaged executable payloads match the installed binaries exercised by the fixtures.
 
 Remaining limits: fresh-machine dependency downloads, physical routed traffic, regular-session visual redraw and automated reproduction with a real login/user manager. Next verifiable step: exercise those remaining checks in a disposable Fedora GNOME installation. The pending Ubuntu report and main-only session edits are preserved outside the Fedora commits. Local integration only; no push, release tag, publication or worktree deletion.
+
+## 2026-12-12 · Build the Fedora preview in GitHub Actions
+
+Started from `3bcbb46d8a38eb0f8061b841cb719b5b6d3a0c7c`, matching live and tracked `origin/main` and containing the RPM and recording-at-login features. Added Fedora Preview RPM for main pushes, pull requests to main and manual runs. It uses the existing locked build script in Fedora 45 x86_64 and checks RPM metadata, digests, the launcher, icon, recorder unit and panel files before uploading the RPM and checksum. Documented download, installation and graphical acceptance in README.
+
+Local Fedora 45 x86_64 build passed and produced `traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm`, SHA-256 `83091c243e021666d570b3dc05ebc871c95361a5c40517ff8022fd9fc03d1e08`. The workflow's RPM verification step passed locally and rejected a missing package. Actionlint, shell syntax, diff checks, Cargo formatting, locked Clippy and all 18 root Rust tests passed. The packaging build also ran npm ci, TypeScript and both locked release builds.
+
+The host has GNOME Shell 51.1 and no disposable graphical login was available. App list, native panel and enabled/disabled login recording checks for the Actions artifact remain pending. Next, verify the artifact from the first main run after PR review and merge, then install that exact RPM in an isolated Fedora GNOME session and follow the README acceptance checklist.
