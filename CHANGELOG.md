@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a local Fedora RPM preview build with the desktop, recorder, opt-in user service and GNOME panel extension.
+
 - Remove the Traffic source option. The desktop calendar and panel always use All connections, ignoring previously saved adapter choices.
 
 - Keep all recorded apps visible alongside the selected adapter and label the separate app view All adapters.

@@ -113,6 +113,68 @@ sudo apt install build-essential pkg-config libsqlite3-dev libgtk-3-dev \
 
 The script uses both Cargo lockfiles and the npm lockfile. It builds both executables, calculates their Debian shared-library dependencies, and uses the Tauri Debian bundler for the package, launcher, and icon. It prints the artifact path, size, and SHA-256 checksum. Packages land in the ignored `target/linux-preview/` directory. Pass an alternate package version such as `0.1.0-preview.0` to build a predecessor for local upgrade testing.
 
+## Fedora RPM preview
+
+Build on Fedora with stable Rust, Node.js 22.12 or later, npm, and the native build dependencies:
+
+```sh
+sudo dnf install gcc gcc-c++ pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel
+./scripts/build-fedora-preview.sh
+```
+
+This uses the Cargo and npm lockfiles and writes the RPM, size and SHA-256 to ignored `target/fedora-preview/`. It packages the same components as the Ubuntu preview: desktop, recorder CLI, launcher/icon, opt-in user service and ClearWire Panel (extension version 3, GNOME 45–51). No enhanced-capture helper is included. The default RPM release is `0.preview.1.fc<Fedora release>`; pass a different release as the script's first argument. For the same Version, `0.preview.1.fc45` sorts before `0.preview.2.fc45`, then the final `1.fc45`.
+
+On Fedora 45 x86_64, install the local file with DNF; Rust, Node.js and a checkout are not needed on the destination:
+
+```sh
+sudo dnf install ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.1.fc45.x86_64.rpm
+traffic-monitor --help
+```
+
+The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
+
+```sh
+sudo sh -s -- ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.1.fc45.x86_64.rpm <<'SH'
+set -eu
+preview_home=$(mktemp -d)
+trap 'rm -rf "$preview_home"' EXIT
+mkdir -p "$preview_home/.config/rpm"
+printf '%s\n' '%_pkgverify_level digest' > "$preview_home/.config/rpm/macros"
+HOME="$preview_home" dnf4 --nogpgcheck install "$1"
+SH
+```
+
+Open **Traffic Monitor** from GNOME Applications, or run `traffic-monitor-desktop`. Recording and startup at login are opt-in:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start traffic-monitor.service
+# Optional: start recording at future logins.
+systemctl --user enable traffic-monitor.service
+```
+
+The packaged unit runs `/usr/bin/traffic-monitor record`. Inspect and migrate any manually installed unit using the instructions above before starting it. Both executables share the default history database; use one recorder per database.
+
+Enable the packaged extension in the test user's GNOME session:
+
+```sh
+gnome-extensions enable clearwire-panel@traffic-monitor
+```
+
+If it is not discovered, sign out and back in first. A user-installed copy under `~/.local/share/gnome-shell/extensions/` can shadow the RPM's `/usr/share/gnome-shell/extensions/clearwire-panel@traffic-monitor`; inspect `gnome-extensions info clearwire-panel@traffic-monitor` to verify the loaded path. Open the app's **Settings → Panel indicator**, turn on **Show panel indicator**, and choose Upload only, Download only, Both or Combined. The desktop calendar and panel always use All connections.
+
+To upgrade, close the UI and stop the recorder, install the newer RPM with DNF, then reload the user manager and start recording if desired. To uninstall:
+
+```sh
+systemctl --user stop traffic-monitor.service
+systemctl --user disable traffic-monitor.service
+gnome-extensions disable clearwire-panel@traffic-monitor
+sudo dnf remove traffic-monitor
+systemctl --user daemon-reload
+```
+
+Removal clears package-owned files and preserves user history and preferences. See [Fedora preview verification](docs/FEDORA_RPM_PREVIEW.md) for the exact artifact and the checks completed, including any remaining graphical or login checks.
+
 ## Record and browse traffic on Linux
 
 Use a current stable Rust toolchain, Node.js 22.12 or later (a supported LTS release), npm, and a graphical Linux session. Install a C toolchain, `pkg-config`, the SQLite development library, GTK 3, and WebKitGTK 4.1. On Debian or Ubuntu the main packages are `build-essential pkg-config libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev`. On Fedora install `gcc pkgconf-pkg-config sqlite-devel gtk3-devel webkit2gtk4.1-devel`. See [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) for distribution-specific setup.
