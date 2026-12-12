@@ -693,3 +693,15 @@ Added a transparent ClearWire cable logo and a labeled screenshot from the synth
 ## 2026-12-12 · Update README branding and license
 
 Added a rounded vector version of the supplied branching mark and linked platform, stack and license badges. Switched the project license and both Rust manifests to MIT. Verified the SVG parses and the README image paths resolve. Next, review the README on GitHub and verify the license in the next preview package.
+
+## 2026-12-12 · Apply the ClearWire mark to the desktop
+
+Branched from the unmerged README branch at `c93691d`. Rendered the approved SVG with `rsvg-convert -w 128 -h 128 docs/images/clearwire-mark.svg -o desktop/src-tauri/icons/icon.png`. Tauri uses that RGBA PNG as the default native window icon and for both Linux package launchers. Vite also bundles it as the favicon. The GNOME extension has a text-only top-bar indicator and uses functional menu icons. Settings shares the native icon. The panel action error uses the GNOME Shell system notification source.
+
+Passed root and desktop Rust formatting, root Clippy, all 18 locked root tests, npm clean install, TypeScript, the locked Tauri production build, both packaging scripts' shell syntax checks, and diff checks. Verified the favicon and packaged RPM icon byte for byte against the generated PNG, including the transparent corners.
+
+Built the Fedora 45 x86_64 preview RPM with the existing script. Its SHA-256 is `4f28ac9a4eb366b96d80d7eb793438fb3131f0549012d35e9f951c29cf55deb7`. Verified RPM digests and inspected the manifest and desktop entry. `Icon=traffic-monitor-desktop` resolves to `/usr/share/icons/hicolor/128x128/apps/traffic-monitor-desktop.png`, and the launcher still uses `StartupWMClass=traffic-monitor-desktop`.
+
+Installed the RPM into a disposable RPM root and launched its desktop entry in an isolated Fedora GNOME Shell 51.1 Wayland session. GNOME associated the running window with `Traffic Monitor.desktop`. Inspected the app grid, dash, and window overview in light and dark modes. The saved Combined panel mode showed a text-only rate, and Firefox retained its own icon in the traffic tree and Top Applications with synthetic history. The regular Fedora login and its package cache refresh remain outside this isolated check.
+
+Built the Ubuntu 24.04 amd64 DEB with the existing script in a disposable container. Its SHA-256 is `c22b84ff5d1b0036dd06f5222817127c789f1c5f84d564d628debd51946006b3`. Inspected the control metadata and payload, validated its desktop entry, and confirmed that the launcher and icon match the RPM. The build emitted `dpkg-shlibdeps` warnings about libc diversions and staging paths. Next, install the DEB in an Ubuntu GNOME session and check the app grid, running window, and dock in both themes.
