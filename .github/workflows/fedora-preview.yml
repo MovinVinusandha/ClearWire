@@ -1,0 +1,93 @@
+name: Fedora Preview RPM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fedora-preview:
+    runs-on: ubuntu-24.04
+    container: quay.io/fedora/fedora:45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Fedora build and inspection dependencies
+        run: |
+          dnf -y install ca-certificates curl git tar gzip diffutils gcc gcc-c++ pkgconf-pkg-config \
+            sqlite-devel gtk3-devel webkit2gtk4.1-devel rpm cpio desktop-file-utils
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install stable Rust
+        run: |
+          curl --fail --silent --show-error --location https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build the Fedora preview
+        run: ./scripts/build-fedora-preview.sh
+
+      - name: Verify RPM and write checksum
+        id: rpm
+        working-directory: target/fedora-preview
+        run: |
+          shopt -s nullglob
+          packages=(traffic-monitor-*.rpm)
+          if (( ${#packages[@]} != 1 )); then
+            echo "Expected one Traffic Monitor RPM, found ${#packages[@]}." >&2
+            exit 1
+          fi
+          package=${packages[0]}
+          test -s "$package"
+          rpm --checksig --nosignature "$package"
+          rpm -qip "$package"
+          rpm -qpR "$package"
+          rpm -qlp "$package"
+          test "$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "$package")" = "$package"
+          test "$(rpm -qp --qf '%{NAME} %{ARCH}' "$package")" = 'traffic-monitor x86_64'
+          [[ "$(rpm -qp --qf '%{RELEASE}' "$package")" == *.fc45 ]]
+
+          payload=$(mktemp -d)
+          rpm2cpio "$package" | (cd "$payload" && cpio --quiet -idm)
+          test -x "$payload/usr/bin/traffic-monitor"
+          test -x "$payload/usr/bin/traffic-monitor-desktop"
+          desktop-file-validate "$payload/usr/share/applications/Traffic Monitor.desktop"
+          test -s "$payload/usr/share/icons/hicolor/128x128/apps/traffic-monitor-desktop.png"
+          unit="$payload/usr/lib/systemd/user/traffic-monitor.service"
+          grep -Fx 'ExecStart=/usr/bin/traffic-monitor record' "$unit"
+          grep -Fx 'WantedBy=default.target' "$unit"
+          extension="$payload/usr/share/gnome-shell/extensions/clearwire-panel@traffic-monitor"
+          for file in metadata.json extension.js stylesheet.css calendar.js timeRange.js trafficBytes.js; do
+            test -s "$extension/$file"
+          done
+          cmp "$extension/metadata.json" ../../desktop/gnome-panel/metadata.json
+
+          sha256sum "$package" > "$package.sha256"
+          sha256sum --check "$package.sha256"
+          checksum=$(cut -d ' ' -f 1 "$package.sha256")
+          echo "filename=$package" >> "$GITHUB_OUTPUT"
+          printf '### Fedora 45 x86_64 preview\n\n- RPM: `%s`\n- SHA-256: `%s`\n- Source commit: `%s`\n' \
+            "$package" "$checksum" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload RPM and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: traffic-monitor-fedora-45-x86_64-${{ github.sha }}
+          path: |
+            target/fedora-preview/${{ steps.rpm.outputs.filename }}
+            target/fedora-preview/${{ steps.rpm.outputs.filename }}.sha256
+          if-no-files-found: error
+          compression-level: 0
