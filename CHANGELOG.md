@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the approved ClearWire mark for Linux launchers, desktop windows, and the webview favicon.
+
 - Add the MIT license to the project and preview packaging, and a Fedora quick start to the README.
 
 - Build the Fedora 45 x86_64 preview RPM in GitHub Actions and publish the downloadable package with its SHA-256 checksum.
