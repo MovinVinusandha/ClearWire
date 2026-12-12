@@ -14,6 +14,7 @@ mod map_input;
 mod owner;
 mod panel;
 mod recording;
+mod startup;
 mod storage;
 
 use serde::{Deserialize, Serialize};
@@ -498,6 +499,7 @@ fn main() {
             locate_device,
             map_input::set_map_bounds,
             recording::recording,
+            startup::recording_startup,
             storage::history_storage,
             storage::preview_history_retention,
             storage::save_history_retention

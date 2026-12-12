@@ -20,7 +20,7 @@ Artifact: `target/fedora-preview/traffic-monitor-0.1.0-0.preview.1.fc45.x86_64.r
 SHA-256 b6a0e2e10b5b65ae5ce4101ca123cc079bf45a14ce9c1c5c2c01ab09f83554e7
 ```
 
-Source delta: `scripts/build-fedora-preview.sh`, README Fedora instructions, Unreleased changelog, this report and the dated session entry. No application source or lockfile changes. The ignored evidence directory contains `packaging.patch` for review; the source commit plus that uncommitted diff identifies the build inputs. The final documentation was completed after building and testing.
+Source delta: `scripts/build-fedora-preview.sh`, README Fedora instructions, Unreleased changelog, this report and the dated session entry. No application source or lockfile changes. The ignored evidence directory contains `packaging-initial.patch` for review; the source commit plus that uncommitted diff identifies the build inputs. The final documentation was completed after building and testing.
 
 ## Package inspection and installation
 
@@ -106,3 +106,7 @@ After DNF removal, every path in the RPM manifest was absent, and retained synth
 Next verifiable step: install this exact checksum in a disposable Fedora 45 GNOME login/VM with a real user manager, start the packaged user service, repeat the transfer, then verify enabled/disabled login startup and regular GPU Wayland redraw.
 
 Evidence remains under ignored `target/fedora-evidence/` in the original worktree: `installed-transfer.json`, `installed-history-exact.txt`, `native-results.json`, `launcher-results.json`, package/DNF inspections and synthetic test harnesses. Screenshots: `installed-app-list.png`, `installed-curl-transfer.png`, `native-live-transfer.png`, `native-settled-transfer.png`, `native-open-menu.png`, `native-open-menu-updated.png`. These are disposable synthetic evidence, not personal browsing captures.
+
+## Preview 2 login acceptance update · 2026-12-12
+
+The user reports that preview 2 passed both enabled and disabled recording-at-login checks after logout/login in a real Fedora session. These checks are complete as **user-reported** testing; see [preview 2 acceptance](FEDORA_RECORDING_STARTUP.md#user-reported-real-fedora-login--2026-12-12). The automated preview 1 environment and measurements above remain historical evidence and are not attributed to the user's manual run. Fresh dependency downloads, physical routed traffic and regular-session redraw remain open.

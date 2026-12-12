@@ -20,6 +20,8 @@ traffic-monitor --help
 
 Recording and login startup are opt-in. The desktop opens the timeline on the elapsed part of the current local clock hour. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
 
+Open **Settings → Recording** and turn on **Start automatically at login** to start the packaged recorder now and at future logins. Turning it off disables future login startup and leaves the current recording running. This control uses the systemd user service and shows startup errors; it is unavailable when the packaged unit is missing or a custom user unit overrides it.
+
 Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
 
 ```sh
@@ -122,19 +124,19 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config sqlite-devel gtk3-devel webkit2g
 ./scripts/build-fedora-preview.sh
 ```
 
-This uses the Cargo and npm lockfiles and writes the RPM, size and SHA-256 to ignored `target/fedora-preview/`. It packages the same components as the Ubuntu preview: desktop, recorder CLI, launcher/icon, opt-in user service and ClearWire Panel (extension version 3, GNOME 45–51). No enhanced-capture helper is included. The default RPM release is `0.preview.1.fc<Fedora release>`; pass a different release as the script's first argument. For the same Version, `0.preview.1.fc45` sorts before `0.preview.2.fc45`, then the final `1.fc45`.
+This uses the Cargo and npm lockfiles and writes the RPM, size and SHA-256 to ignored `target/fedora-preview/`. It packages the same components as the Ubuntu preview: desktop, recorder CLI, launcher/icon, opt-in user service and ClearWire Panel (extension version 3, GNOME 45–51). No enhanced-capture helper is included. The default RPM release is `0.preview.2.fc<Fedora release>`; pass a different release as the script's first argument. For the same Version, `0.preview.2.fc45` sorts before `0.preview.3.fc45`, then the final `1.fc45`.
 
 On Fedora 45 x86_64, install the local file with DNF; Rust, Node.js and a checkout are not needed on the destination:
 
 ```sh
-sudo dnf install ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.1.fc45.x86_64.rpm
+sudo dnf install ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm
 traffic-monitor --help
 ```
 
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
 
 ```sh
-sudo sh -s -- ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.1.fc45.x86_64.rpm <<'SH'
+sudo sh -s -- ./target/fedora-preview/traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm <<'SH'
 set -eu
 preview_home=$(mktemp -d)
 trap 'rm -rf "$preview_home"' EXIT
@@ -144,7 +146,7 @@ HOME="$preview_home" dnf4 --nogpgcheck install "$1"
 SH
 ```
 
-Open **Traffic Monitor** from GNOME Applications, or run `traffic-monitor-desktop`. Recording and startup at login are opt-in:
+Open **Traffic Monitor** from GNOME Applications, or run `traffic-monitor-desktop`. In **Settings → Recording**, turn on **Start automatically at login** to start recording now and at future logins. Turning it off leaves the current recorder running. Recording remains opt-in; the equivalent terminal commands are:
 
 ```sh
 systemctl --user daemon-reload
@@ -173,7 +175,7 @@ sudo dnf remove traffic-monitor
 systemctl --user daemon-reload
 ```
 
-Removal clears package-owned files and preserves user history and preferences. See [Fedora preview verification](docs/FEDORA_RPM_PREVIEW.md) for the exact artifact and the checks completed, including any remaining graphical or login checks.
+Removal clears package-owned files and preserves user history and preferences. See [Fedora preview verification](docs/FEDORA_RECORDING_STARTUP.md) for the exact artifact and the checks completed, including any remaining graphical or login checks.
 
 ## Record and browse traffic on Linux
 

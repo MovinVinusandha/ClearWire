@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 repo=$(pwd -P)
 . /etc/os-release
 [ "$ID" = fedora ] || { echo 'Build this RPM on Fedora.' >&2; exit 1; }
-release=${1:-0.preview.1.fc$VERSION_ID}
+release=${1:-0.preview.2.fc$VERSION_ID}
 case "$release" in ''|*[!A-Za-z0-9._]*) echo 'Invalid RPM release.' >&2; exit 1;; esac
 stage="$repo/target/fedora-preview"
 export CARGO_TARGET_DIR="$repo/desktop/src-tauri/target"
@@ -29,7 +29,7 @@ for (const name of fs.readdirSync(stage + '/' + extension)) {
 fs.writeFileSync(stage + '/tauri-rpm.json', JSON.stringify({bundle: {
   active: true, category: 'Utility', shortDescription: 'Browse locally recorded network usage',
   linux: {rpm: {release, depends: ['gtk3', 'webkit2gtk4.1', 'sqlite-libs', 'hicolor-icon-theme',
-    'gstreamer1', 'gstreamer1-plugins-base'], files}},
+    'gstreamer1', 'gstreamer1-plugins-base', 'systemd'], files}},
 }}));
 JS
 npm --prefix desktop run tauri bundle -- --bundles rpm --config "$stage/tauri-rpm.json"

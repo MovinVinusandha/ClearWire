@@ -1273,6 +1273,6 @@ details[open] > .section-disclosure .icon { transform: rotate(90deg); }
 .country-flag { display: inline-grid; place-items: center; font: 15px/1 "Noto Color Emoji", emoji; }
 .inspector-fields [role="status"]:not(:empty) { display: block; margin-top: 3px; }
 
-.panel-toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
-.panel-toggle input { min-height: auto; margin: 0; accent-color: var(--selection-edge); }
+.panel-toggle, .recording-startup-toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; }
+.panel-toggle input, .recording-startup-toggle input { min-height: auto; margin: 0; accent-color: var(--selection-edge); }
 #panel-settings-title ~ fieldset legend { margin-bottom: 4px; }
