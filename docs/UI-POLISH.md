@@ -1,6 +1,6 @@
 # Linux desktop UI polish
 
-Reproduce with the European fixture in [Try the map with synthetic data](../README.md#try-the-map-with-synthetic-data). Select **atlas-demo**, keep the UTC interval **2026-12-01 12:00:00 to 12:00:12**, set the device to **46.9, 2.4**, and use **Fit Destinations** in Map. Compare 1360 × 900 and 700 × 600.
+Reproduce with the European fixture in [Try the map with synthetic data](GUIDE.md#try-the-map-with-synthetic-data). Select **atlas-demo**, keep the UTC interval **2026-12-01 12:00:00 to 12:00:12**, set the device to **46.9, 2.4**, and use **Fit Destinations** in Map. Compare 1360 × 900 and 700 × 600.
 
 | Screen or interaction | Observed behavior | Desired behavior | Priority |
 | --- | --- | --- | --- |

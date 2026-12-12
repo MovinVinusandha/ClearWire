@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288" role="img" aria-label="ClearWire">
+  <rect width="288" height="288" rx="60" fill="#e9e8e7"/>
+  <g transform="translate(-116 -369)" fill="#090909">
+    <path d="M178 497h34l39-54m-73 86h34l39 54m10-70 56-70m-56 70 56 70m-56-70h80" fill="none" stroke="#090909" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M199 489h-22a24 24 0 0 0 0 48h22v-15h-3a9 9 0 0 1 0-18h3z"/>
+    <circle cx="251" cy="443" r="25"/><circle cx="317" cy="443" r="25"/>
+    <circle cx="261" cy="513" r="25"/><circle cx="341" cy="513" r="25"/>
+    <circle cx="251" cy="583" r="25"/><circle cx="317" cy="583" r="25"/>
+  </g>
+</svg>
