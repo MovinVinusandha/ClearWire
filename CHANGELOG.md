@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the MIT license to the project and preview packaging, and a Fedora quick start to the README.
+
 - Build the Fedora 45 x86_64 preview RPM in GitHub Actions and publish the downloadable package with its SHA-256 checksum.
 
 - Add Settings → Recording → Start automatically at login for the packaged user service. Enabling starts recording immediately; disabling leaves current recording running and disables future login startup.

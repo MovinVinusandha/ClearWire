@@ -669,3 +669,27 @@ Started from `3bcbb46d8a38eb0f8061b841cb719b5b6d3a0c7c`, matching live and track
 Local Fedora 45 x86_64 build passed and produced `traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm`, SHA-256 `83091c243e021666d570b3dc05ebc871c95361a5c40517ff8022fd9fc03d1e08`. The workflow's RPM verification step passed locally and rejected a missing package. Actionlint, shell syntax, diff checks, Cargo formatting, locked Clippy and all 18 root Rust tests passed. The packaging build also ran npm ci, TypeScript and both locked release builds.
 
 The host has GNOME Shell 51.1 and no disposable graphical login was available. App list, native panel and enabled/disabled login recording checks for the Actions artifact remain pending. Next, verify the artifact from the first main run after PR review and merge, then install that exact RPM in an isolated Fedora GNOME session and follow the README acceptance checklist.
+
+## 2026-12-12 · Verify the Fedora preview artifact from main
+
+Merged approved PR #1 as `61682db11435f5e8228a8c7ffb71b00ff68ceff2` and fast-forwarded local main. [Fedora Preview RPM run 48931450532](https://github.com/MovinVinusandha/ClearWire/actions/runs/48931450532) passed. Downloaded [artifact 16598580305](https://github.com/MovinVinusandha/ClearWire/actions/runs/48931450532/artifacts/16598580305), named `traffic-monitor-fedora-45-x86_64-61682db11435f5e8228a8c7ffb71b00ff68ceff2`. Verified the published checksum with `sha256sum --strict --check`, checked RPM digests and confirmed package metadata. The RPM is `traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm` (9,643,833 bytes), SHA-256 `3d9148b529d46e0e7da2024bba07280ea6ede87f6a9add2d4e408c92817665bf`. GitHub reported that it ran the three Node 20-based actions on Node 24.
+
+The package targets Fedora 45 x86_64. The host has GNOME Shell 51.1. App list, GNOME top bar and both recording-at-login settings remain pending. Next, install this exact RPM in a disposable Fedora GNOME session and run the README acceptance checks.
+
+## 2026-12-12 · Prepare the first Fedora preview prerelease draft
+
+Prepared the [GitHub draft](https://github.com/MovinVinusandha/ClearWire/releases/tag/untagged-8a41e791b403bc323b2c) for proposed tag `v0.1.0-preview.1` targeting `61682db11435f5e8228a8c7ffb71b00ff68ceff2`, matching live main. Redownloaded the workflow artifact from run 48931450532 and checked the supplied SHA-256, RPM digests and Fedora 45 x86_64 package metadata. Uploaded the RPM and checksum as individual files. Confirmed draft and prerelease flags, target, asset filenames and absence of a remote tag. Authenticated downloads of both draft assets matched the workflow files byte for byte.
+
+Earlier local RPMs supplied Fedora 45 and GNOME Shell 51.1 evidence. Their checksums differ from this Actions artifact. Both libvirt inventories were empty and no disposable graphical login was available. App list, GNOME top bar and recording after real logout/login are all pending for this exact RPM. Next, install the verified draft RPM in a disposable Fedora GNOME session and record each result against its checksum before publication approval.
+
+## 2026-12-12 · Prepare preview documentation and licensing
+
+Moved the detailed README into docs/GUIDE.md and added a Fedora installation and first-recording guide at the repository root. Added Apache 2.0 text, Rust manifest metadata and license file mappings for both preview packages. Checked relative links and anchors in the README, guide and UI polish notes, both packaging scripts with bash -n, and git diff --check. Packages were not rebuilt. Next, inspect the license in the new RPM and run the three graphical acceptance checks on that exact artifact.
+
+## 2026-12-12 · Introduce ClearWire in the README
+
+Added a transparent ClearWire cable logo and a labeled screenshot from the synthetic atlas-demo preview. Reworked the README around feature discovery, installation and first recording. Checked local README links, image paths and diff formatting. Next, replace the historical preview image when a current synthetic release screenshot is available.
+
+## 2026-12-12 · Update README branding and license
+
+Added a rounded vector version of the supplied branching mark and linked platform, stack and license badges. Switched the project license and both Rust manifests to MIT. Verified the SVG parses and the README image paths resolve. Next, review the README on GitHub and verify the license in the next preview package.

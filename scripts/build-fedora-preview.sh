@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const [repo, stage, release] = process.argv.slice(2);
 const extension = 'clearwire-panel@traffic-monitor';
 const files = {
+  '/usr/share/licenses/traffic-monitor/LICENSE': repo + '/LICENSE',
   '/usr/bin/traffic-monitor': repo + '/target/release/traffic-monitor',
   '/usr/lib/systemd/user/traffic-monitor.service': stage + '/traffic-monitor.service',
 };
