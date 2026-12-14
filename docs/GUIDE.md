@@ -20,7 +20,7 @@ traffic-monitor --help
 
 Recording and login startup are opt-in. The desktop opens the timeline on the elapsed part of the current local clock hour. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
 
-Open **Settings → Recording** and turn on **Start automatically at login** to start the packaged recorder now and at future logins. Turning it off disables future login startup and leaves the current recording running. This control uses the systemd user service and shows startup errors; it is unavailable when the packaged unit is missing or a custom user unit overrides it.
+Open **Settings → Recording** to see the current service state and login preference. **Record now** and **Stop recording** control the packaged recorder and preserve existing history and the login preference. Turn on **Start automatically at login** to start the packaged recorder now and at future logins. Turning it off disables future login startup and leaves the current recording running. The controls use the systemd user service and show startup errors. For a source build without the packaged unit, use the CLI or manage a custom unit separately.
 
 Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
 
@@ -180,7 +180,7 @@ Use a disposable Fedora GNOME VM or test account with a real graphical login, a 
 
 1. **App list.** Start recording in **Settings → Recording**. Run a rate-limited TCP transfer with a known program, such as `curl` against a test server, lasting several sampling intervals. Under **All connections**, confirm the program appears and its usage increases. Record the program, interval, and byte change.
 2. **GNOME top bar.** Enable the packaged extension and the panel indicator as described above. Open the indicator menu and confirm its graph or speed responds to the transfer. Compare sent and received totals with the bottom-left totals in the main window for the same calendar period, allowing for refresh timing and rounding.
-3. **Recording after login.** Enable **Start automatically at login** and record a baseline. Log out of the disposable session, log back in, and generate traffic before opening the app. Confirm the service was already active, the new traffic and baseline are both present, and only one recorder is running. Then disable startup, log out and back in again, and confirm the recorder stays stopped before opening the app.
+3. **Recording after login.** Enable **Start automatically at login** and record a baseline. Log out of the disposable session, log back in, and generate traffic before opening the app. Confirm the service was already active, the new traffic and baseline are both present, and only one recorder is running. Then disable startup, stop recording, log out and back in again, and confirm the recorder stays stopped before opening the app. Check for other sessions and lingering with loginctl and verify that the user manager actually restarted across each login.
 
 ### Build the Fedora preview locally
 

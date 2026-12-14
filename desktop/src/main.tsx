@@ -5,7 +5,6 @@ import { OwnerInspection } from "./OwnerInspection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Settings, syncAppearance } from "./Settings";
-import { RecordingControls } from "./RecordingControls";
 import { AppTree, Icon, TrafficIcon } from "./AppTree";
 import { groupingKey, groupings, readGrouping, rowPath, type Grouping } from "./connectionTree";
 import { Chart, type ChartMode } from "./Chart";
@@ -547,7 +546,6 @@ function App() {
                 <strong translate="no" title={targetName(selection)}>{targetName(selection)}</strong>
                 {graphPeriod && <span title={periodLabel(graphPeriod)}>{periodLabel(graphPeriod)}</span>}
               </p>
-              <RecordingControls />
             </header>
             {error && history && (
               <p className="refresh-message" role="status">Showing the last loaded traffic. Traffic will retry automatically.</p>

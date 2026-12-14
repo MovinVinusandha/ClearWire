@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings can start and stop the packaged recorder independently of its login startup preference.
+
 - Use the approved ClearWire mark for Linux launchers, desktop windows, and the webview favicon.
 
 - Add the MIT license to the project and preview packaging, and a Fedora quick start to the README.

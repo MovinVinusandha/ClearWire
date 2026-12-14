@@ -13,7 +13,6 @@ mod labels;
 mod map_input;
 mod owner;
 mod panel;
-mod recording;
 mod startup;
 mod storage;
 
@@ -488,7 +487,6 @@ fn main() {
             }
             Ok(())
         })
-        .manage(Mutex::new(recording::Recording::default()))
         .invoke_handler(tauri::generate_handler![
             copy_executable_path,
             read_history,
@@ -498,7 +496,6 @@ fn main() {
             panel::panel_context,
             locate_device,
             map_input::set_map_bounds,
-            recording::recording,
             startup::recording_startup,
             storage::history_storage,
             storage::preview_history_retention,
@@ -514,12 +511,6 @@ fn main() {
                 if app.state::<panel::Panel>().keeps_running() {
                     api.prevent_exit();
                 }
-            }
-            if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<Mutex<recording::Recording>>()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .shutdown();
             }
         });
 }
