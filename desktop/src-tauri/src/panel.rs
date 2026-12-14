@@ -27,6 +27,7 @@ const XML: &str = r#"<node><interface name="io.traffic_monitor.Panel">
     <arg type="a(xx)"/><arg type="x" direction="out"/>
     <arg type="a(xss)" direction="out"/><arg type="a(xss)" direction="out"/>
   </method>
+  <method name="Activate"><arg type="s"/></method>
   <method name="OpenMain"><arg type="s"/></method>
   <method name="OpenSettings"><arg type="s"/></method>
   <method name="Quit"/>
@@ -103,6 +104,57 @@ pub fn panel_context(app: AppHandle, calendar: Option<Calendar>, appearance: Opt
     }
 }
 
+// Keep the connection alive for the lifetime of the primary desktop process.
+pub fn claim(background: bool) -> Result<Option<gio::DBusConnection>, glib::Error> {
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    let reply = bus.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        Some(&(NAME, 4u32).to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        5000,
+        gio::Cancellable::NONE,
+    )?;
+    if reply.child_get::<u32>(0) == 1 {
+        return Ok(Some(bus));
+    }
+    if !background {
+        let token = std::env::var("XDG_ACTIVATION_TOKEN")
+            .or_else(|_| std::env::var("DESKTOP_STARTUP_ID"))
+            .unwrap_or_default();
+        // The primary may still be registering its object during login.
+        for attempt in 0..20 {
+            let result = bus.call_sync(
+                Some(NAME),
+                PATH,
+                NAME,
+                "Activate",
+                Some(&(token.as_str(),).to_variant()),
+                None,
+                gio::DBusCallFlags::NO_AUTO_START,
+                5000,
+                gio::Cancellable::NONE,
+            );
+            match result {
+                Ok(_) => break,
+                Err(error)
+                    if !error
+                        .message()
+                        .contains("org.freedesktop.DBus.Error.UnknownMethod")
+                        || attempt == 19 =>
+                {
+                    return Err(error)
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub fn setup(app: &AppHandle) {
     load_preferences(app);
     if let Err(error) = register(app) {
@@ -175,18 +227,19 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
                         }
                     });
                 }
-                _ if !preferences.enabled
-                    || panel.host.lock().unwrap().as_deref() != Some(sender) =>
+                _ if method != "Activate"
+                    && (!preferences.enabled
+                        || panel.host.lock().unwrap().as_deref() != Some(sender)) =>
                 {
                     call.return_dbus_error(
                         "io.traffic_monitor.Panel.Inactive",
                         "ClearWire panel is inactive",
                     );
                 }
-                "OpenMain" | "OpenSettings" => {
+                "Activate" | "OpenMain" | "OpenSettings" => {
                     let app = ui.clone();
                     let token = args.child_get::<String>(0);
-                    let main = method == "OpenMain";
+                    let main = method != "OpenSettings";
                     let result = tauri::async_runtime::spawn(async move {
                         if main {
                             open_main(app, token).await
@@ -227,13 +280,6 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
         gio::BusNameWatcherFlags::NONE,
         move |_, _, owner| *appeared.state::<Panel>().host.lock().unwrap() = Some(owner.to_owned()),
         move |_, _| *vanished.state::<Panel>().host.lock().unwrap() = None,
-    );
-    gio::bus_own_name_on_connection(
-        &bus,
-        NAME,
-        gio::BusNameOwnerFlags::DO_NOT_QUEUE,
-        |_, _| {},
-        |_, _| {},
     );
     Ok(())
 }

@@ -91,18 +91,40 @@ export default class ClearWirePanel extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._button);
         this._owner = Gio.bus_own_name_on_connection(Gio.DBus.session, HOST,
             Gio.BusNameOwnerFlags.DO_NOT_QUEUE, null, null);
+        let initial = true;
         this._watch = Gio.bus_watch_name_on_connection(Gio.DBus.session, SERVICE,
             Gio.BusNameWatcherFlags.NONE, () => {
+                initial = false;
                 this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
                     this._refresh();
                     return GLib.SOURCE_CONTINUE;
                 });
                 this._refresh();
             }, () => {
+                if (initial) {
+                    initial = false;
+                    this._startPanel();
+                }
                 this._stopTimer();
                 this._button?.menu.close();
                 this._button?.hide();
             });
+    }
+
+    _startPanel() {
+        const path = GLib.build_filenamev([GLib.get_user_config_dir(),
+            'io.traffic-monitor.desktop', 'panel-indicator']);
+        const file = Gio.File.new_for_path(path);
+        const executable = GLib.find_program_in_path('traffic-monitor-desktop');
+        if (!executable || !file.query_exists(null)) return;
+        try {
+            const [, contents] = file.load_contents(null);
+            if (new TextDecoder().decode(contents).split('\n', 1)[0] === 'on') {
+                Gio.Subprocess.new([executable, '--panel-only'], Gio.SubprocessFlags.NONE);
+            }
+        } catch (error) {
+            console.error('Could not start the ClearWire panel', error);
+        }
     }
 
     _stopTimer() {

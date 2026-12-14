@@ -715,3 +715,13 @@ Root Rust formatting, Clippy and 18 tests passed. Desktop formatting, npm clean 
 Built unsigned traffic-monitor 0.1.0-0.preview.2.fc45.x86_64 from the application tree in this commit. SHA-256 is `b787bd2d351d2327dbca44dbbda1670cf705c3c50207b8b67ce6b9ada75f8865`. RPM digests passed. Fresh install and same-version replacement of the preceding preview produced identical application payloads in disposable RPM roots with dependency and script execution bypassed. The desktop file validated and its ID and window class matched the preceding preview. The scalable icon matched the approved SVG byte for byte.
 
 Pending in a disposable real Fedora GNOME login with the candidate installed through DNF: exercise manual Start and Stop in both login modes, check the PID and fresh history during a controlled curl transfer, check window close and panel quit, and inspect the app grid, dock grouping, panel graph and extension path. For each login mode, confirm the user manager restarted and generate test traffic before opening ClearWire. The host recorder, panel preferences and release draft were left untouched.
+
+## 2026-12-15 · Start the enabled GNOME panel at login
+
+The recorder was active after login, and opening the desktop made the indicator appear. The GNOME extension now starts a panel-only desktop process when it first loads and the saved panel preference is on. A normal launcher invocation activates the existing process. Recorder startup remains independent, and the extension does not relaunch the desktop after a panel quit.
+
+Root formatting, Clippy and all 18 tests passed, along with desktop formatting, extension syntax, npm clean install, TypeScript checking, the locked Tauri release build and RPM digest verification. Fedora candidate `0.1.0-0.preview.3.fc45.x86_64` SHA-256 is `2bcf735bb9c4b4a979f97f2595e789a1f887e5abd79e20b04bfb71a1735601f0`.
+
+A private D-Bus smoke test confirmed panel-only state, a repeated background launch, and foreground activation of the original process. The private session emitted desktop portal warnings.
+
+The user confirmed that the indicator appeared after signing back in to Fedora GNOME before opening ClearWire. The next real-session check is to turn Show panel indicator off, sign out and back in, and confirm the indicator stays hidden, then restore the original preference.

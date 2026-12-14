@@ -385,6 +385,11 @@ async fn locate_device(
 struct SettingsWindow(Mutex<()>);
 
 fn show_framed_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    configure_framed_window(window)?;
+    window.show()
+}
+
+fn configure_framed_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let gtk_window = window.gtk_window()?;
     let titlebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     // Keep GTK's client-side frame while leaving the entire content area to the webview.
@@ -404,7 +409,7 @@ fn show_framed_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     gtk_window
         .style_context()
         .add_provider(&style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    window.show()
+    Ok(())
 }
 
 #[tauri::command]
@@ -474,16 +479,34 @@ fn copy_executable_path(path: String) -> Result<(), String> {
 }
 
 fn main() {
+    let background = std::env::args_os().any(|arg| arg == "--panel-only");
+    let _panel_connection = match panel::claim(background) {
+        Ok(Some(connection)) => Some(connection),
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Could not connect to the ClearWire session bus: {error}");
+            if background
+                || !error.matches(gtk::gio::IOErrorEnum::NotSupported)
+                    && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
+            {
+                return;
+            }
+            None
+        }
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(map_input::MapInput::default())
         .manage(SettingsWindow::default())
         .manage(panel::Panel::default())
-        .setup(|app| {
+        .setup(move |app| {
             panel::setup(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 map_input::connect(window.clone())?;
-                show_framed_window(&window)?;
+                configure_framed_window(&window)?;
+                if !background {
+                    window.show()?;
+                }
             }
             Ok(())
         })

@@ -59,6 +59,8 @@ The desktop and panel always show **All connections**, including recorded applic
 
 The totals below the graph use the same local calendar period and inclusive-start, exclusive-end boundaries as the main window’s calendar. Application totals match the sidebar Sent and Received strips. The current period moves with the local calendar. An explicitly selected past period stays pinned across restarts. Selecting a tree row scopes the center chart and Summary. The Sent and Received figures are read-only.
 
+With **Show panel indicator** enabled, the packaged GNOME extension starts the panel at login without opening the main window. The recorder has its own setting under **Recording**.
+
 Closing the main window leaves an enabled indicator running while the GNOME extension is active. Use **Open ClearWire** to reopen the main window, **Settings** to adjust preferences, or **Quit ClearWire** in the panel menu to exit the UI. The independently managed recorder and its login startup setting are preserved.
 
 For a synthetic accounting comparison against a release build, run `/usr/bin/python3 scripts/verify-panel.py` with PyGObject and WebKitWebDriver. The fixture uses temporary preferences and history and checks the D-Bus data read by the menu.
