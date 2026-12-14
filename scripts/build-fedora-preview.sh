@@ -22,14 +22,15 @@ const extension = 'clearwire-panel@traffic-monitor';
 const files = {
   '/usr/share/licenses/traffic-monitor/LICENSE': repo + '/LICENSE',
   '/usr/bin/traffic-monitor': repo + '/target/release/traffic-monitor',
+  '/usr/share/icons/hicolor/scalable/apps/traffic-monitor-desktop.svg': repo + '/docs/images/clearwire-mark.svg',
   '/usr/lib/systemd/user/traffic-monitor.service': stage + '/traffic-monitor.service',
 };
 for (const name of fs.readdirSync(stage + '/' + extension)) {
   files['/usr/share/gnome-shell/extensions/' + extension + '/' + name] = stage + '/' + extension + '/' + name;
 }
 fs.writeFileSync(stage + '/tauri-rpm.json', JSON.stringify({bundle: {
-  active: true, category: 'Utility', shortDescription: 'Browse locally recorded network usage',
-  linux: {rpm: {release, depends: ['gtk3', 'webkit2gtk4.1', 'sqlite-libs', 'hicolor-icon-theme',
+  active: true, category: 'Utility', shortDescription: 'ClearWire network usage monitor',
+  linux: {rpm: {release, desktopTemplate: repo + '/desktop/src-tauri/clearwire.desktop', depends: ['gtk3', 'webkit2gtk4.1', 'sqlite-libs', 'hicolor-icon-theme',
     'gstreamer1', 'gstreamer1-plugins-base', 'systemd'], files}},
 }}));
 JS

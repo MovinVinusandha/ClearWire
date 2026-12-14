@@ -443,7 +443,7 @@ async fn show_settings(
         "settings",
         tauri::WebviewUrl::App("index.html?window=settings".into()),
     )
-    .title("Traffic Monitor Settings")
+    .title("ClearWire Settings")
     .decorations(false)
     .transparent(true)
     .visible(false)
@@ -502,7 +502,7 @@ fn main() {
             storage::save_history_retention
         ])
         .build(tauri::generate_context!())
-        .expect("could not build Traffic Monitor")
+        .expect("could not build ClearWire")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..

@@ -43,9 +43,9 @@ The preview RPM is unsigned. See the [Fedora installation guide](docs/GUIDE.md#f
 
 ## See your first recording
 
-1. Open **Traffic Monitor** from the applications menu. Under **Settings → Recording**, enable **Start automatically at login**. This starts the recorder immediately and at future logins. Turning it off later leaves the current recording running.
+1. Open **ClearWire** from the applications menu. Under **Settings → Recording**, enable **Start automatically at login**. This starts the recorder immediately and at future logins. Turning it off later leaves the current recording running.
 2. Start a download that lasts several seconds. Expand **All connections** and select an app. **Speed** shows transfer rates, **App Usage** shows data volume, and **Summary** separates sent and received bytes for the selection.
-3. To see traffic in the GNOME top bar, enable **ClearWire Panel** in GNOME Extensions. Then turn on **Settings → Panel indicator → Show panel indicator** in Traffic Monitor. Click the rates in the top bar to open its traffic graph.
+3. To see traffic in the GNOME top bar, enable **ClearWire Panel** in GNOME Extensions. Then turn on **Settings → Panel indicator → Show panel indicator** in ClearWire. Click the rates in the top bar to open its traffic graph.
 
 **Coverage.** The packaged recorder samples TCP connections. Short connections can fall between samples, and traffic whose owner cannot be identified appears under **Unattributed**. Interface totals include additional traffic and packet overhead. The [optional Linux collector](docs/GUIDE.md#enable-enhanced-tcp-and-udp-recording) adds TCP and UDP flow recording.
 
