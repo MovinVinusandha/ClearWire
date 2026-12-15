@@ -41,6 +41,9 @@ export default class ClearWirePanel extends Extension {
         this._lifetime = new Gio.Cancellable();
         this._button = new PanelMenu.Button(0.5, 'ClearWire traffic');
         this._button.hide();
+        this._preferences = Gio.File.new_for_path(GLib.build_filenamev([
+            GLib.get_user_config_dir(), 'io.traffic-monitor.desktop', 'panel-indicator',
+        ]));
         this._rate = label('—');
         this._button.add_child(this._rate);
 
@@ -89,6 +92,12 @@ export default class ClearWirePanel extends Extension {
             if (open) this._refresh();
         });
         Main.panel.addToStatusArea(this.uuid, this._button);
+        this._hideIndicator();
+        this._preferenceMonitor = this._preferences.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._preferenceMonitor.connect('changed', () => {
+            if (!this._panelEnabled()) this._hideIndicator();
+            else this._refresh();
+        });
         this._owner = Gio.bus_own_name_on_connection(Gio.DBus.session, HOST,
             Gio.BusNameOwnerFlags.DO_NOT_QUEUE, null, null);
         let initial = true;
@@ -106,22 +115,31 @@ export default class ClearWirePanel extends Extension {
                     this._startPanel();
                 }
                 this._stopTimer();
-                this._button?.menu.close();
-                this._button?.hide();
+                this._hideIndicator();
             });
     }
 
-    _startPanel() {
-        const path = GLib.build_filenamev([GLib.get_user_config_dir(),
-            'io.traffic-monitor.desktop', 'panel-indicator']);
-        const file = Gio.File.new_for_path(path);
-        const executable = GLib.find_program_in_path('traffic-monitor-desktop');
-        if (!executable || !file.query_exists(null)) return;
+    _hideIndicator() {
+        this._button.container.hide();
+        this._button.hide();
+        this._button.menu.close();
+    }
+
+    _panelEnabled() {
         try {
-            const [, contents] = file.load_contents(null);
-            if (new TextDecoder().decode(contents).split('\n', 1)[0] === 'on') {
-                Gio.Subprocess.new([executable, '--panel-only'], Gio.SubprocessFlags.NONE);
-            }
+            const [, contents] = this._preferences.load_contents(null);
+            return new TextDecoder().decode(contents).split(/\r?\n/, 1)[0] === 'on';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    _startPanel() {
+        if (!this._panelEnabled()) return;
+        const executable = GLib.find_program_in_path('traffic-monitor-desktop');
+        if (!executable) return;
+        try {
+            Gio.Subprocess.new([executable, '--panel-only'], Gio.SubprocessFlags.NONE);
         } catch (error) {
             console.error('Could not start the ClearWire panel', error);
         }
@@ -136,6 +154,7 @@ export default class ClearWirePanel extends Extension {
         this._lifetime.cancel();
         this._lifetime = null;
         this._stopTimer();
+        this._preferenceMonitor.cancel();
         Gio.bus_unwatch_name(this._watch);
         Gio.bus_unown_name(this._owner);
         this._button.destroy();
@@ -146,14 +165,23 @@ export default class ClearWirePanel extends Extension {
 
     async _refresh() {
         const lifetime = this._lifetime;
-        if (!lifetime || this._pending) return;
+        if (!lifetime) return;
+        if (!this._panelEnabled()) {
+            this._hideIndicator();
+            return;
+        }
+        if (this._pending) return;
         this._pending = lifetime;
         try {
             const [enabled, rate, scale, anchor, appearance, iface] = await call('GetState', null, lifetime);
             if (lifetime.is_cancelled()) return;
-            this._button.visible = enabled;
+            if (!enabled || !this._panelEnabled()) {
+                this._hideIndicator();
+                return;
+            }
             this._rate.text = rate;
-            if (!enabled) this._button.menu.close();
+            this._button.show();
+            this._button.container.show();
             if (appearance === 'light') this._button.menu.actor.add_style_class_name('clearwire-light');
             else this._button.menu.actor.remove_style_class_name('clearwire-light');
             if (appearance === 'dark') this._button.menu.actor.add_style_class_name('clearwire-dark');

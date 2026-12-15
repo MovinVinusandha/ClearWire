@@ -130,7 +130,7 @@ sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-mon
 traffic-monitor --help
 ```
 
-The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 3, GNOME 45–51).
+The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 4, GNOME 45–51).
 
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
 

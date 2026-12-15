@@ -725,3 +725,15 @@ Root formatting, Clippy and all 18 tests passed, along with desktop formatting, 
 A private D-Bus smoke test confirmed panel-only state, a repeated background launch, and foreground activation of the original process. The private session emitted desktop portal warnings.
 
 The user confirmed that the indicator appeared after signing back in to Fedora GNOME before opening ClearWire. The next real-session check is to turn Show panel indicator off, sign out and back in, and confirm the indicator stays hidden, then restore the original preference.
+
+## 2026-12-15 · Honor the saved GNOME panel visibility preference
+
+The user reported the indicator returned after logging out with Show panel indicator off. The installed preview 3 extension was active from /usr/share/gnome-shell/extensions/clearwire-panel@traffic-monitor, version 3. At inspection the saved preference was on/Both and the recorder was active with login startup disabled. Those values do not establish the state at the reported logout.
+
+Fedora GNOME Shell exposes the outer container when adding an indicator. Preview 3 hid only the inner button, and its service-appearance path used the desktop's cached visibility without checking the saved preference. The extension now hides both actors and requires saved on before showing anything, including after an in-flight state reply. A file monitor applies live changes without touching recorder settings or the rate-display choice.
+
+Automated: the extension lifecycle regression failed against 03f2c9b and passed with the fix. It covers saved off and on, late desktop service availability with a positive rate response, and live toggles with a stale reply. The isolated native panel test verified persisted off and on, corresponding D-Bus state and unchanged Both display while a synthetic recorder held the database. Root formatting, Clippy and 18 tests, desktop formatting, npm clean install, TypeScript checking, extension syntax and the locked production build passed.
+
+Fedora preview 4 RPM SHA-256 is 2ba3d92ea41aebeb2b7552b5749d140461d9c428b0d6f2613f451c3aedd5d7d0. RPM digests passed and the version 4 packaged extension files matched source. The recorder unit matched the installed one byte for byte.
+
+Real login with preview 4 is pending. The agent environment blocks sudo privilege elevation. After installing the candidate, confirm the off setting saved with recorder startup enabled, sign out manually, and check the indicator before opening ClearWire. Confirm the loaded system extension is version 4, record the service state, then open ClearWire and verify that turning the panel on shows it once. The draft release was untouched.

@@ -58,10 +58,11 @@ def assert_panel(bus, app, from_, to, expected):
     print(f"Both surfaces report {expected[0]:,} B sent and {expected[1]:,} B received.", flush=True)
 
 
-def exercise(app, bus, db, hour, yesterday, today):
+def exercise(app, bus, db, config, hour, yesterday, today):
     app.wait("document.querySelector('.settings-trigger')")
     RANGE["clock"](app, hour + 900)
     until(lambda: sidebar(app), lambda value: value == [3050, 7150])
+    assert call(bus, "GetState")[0] is False
     assert call(bus, "GetState")[-1] == ""
     assert app.js("return document.querySelector('.tree-row[aria-selected=true] .tree-label').textContent") == "All connections"
     assert not app.js("return Boolean(document.querySelector('select:has(option[value=custom])'))")
@@ -87,6 +88,14 @@ def exercise(app, bus, db, hour, yesterday, today):
             app.js("""[...document.querySelectorAll('label')].find(label =>
                 label.textContent.trim() === arguments[0]).querySelector('input').click();""", mode)
             until(lambda: call(bus, "GetState"), lambda state: "".join(c for c in state[1] if c in "↗↙") == arrows and "B/s" in state[1])
+        app.wait("document.querySelector('.panel-toggle input:not(:disabled)')")
+        app.js("document.querySelector('.panel-toggle input').click()")
+        until(lambda: call(bus, "GetState"), lambda state: not state[0] and state[1] == "")
+        assert config.read_text() == "off\nboth\n"
+        app.wait("document.querySelector('.panel-toggle input:not(:disabled)')")
+        app.js("document.querySelector('.panel-toggle input').click()")
+        until(lambda: call(bus, "GetState"), lambda state: state[0])
+        assert config.read_text() == "on\nboth\n"
         app.js("document.querySelector('[aria-label=\"Close Settings Window\"]').click()")
         app.request("/window", {"handle": main})
         until(lambda: call(bus, "GetState"), lambda state: state[2:4] == ("hour", -1))
@@ -159,7 +168,7 @@ def main():
             session = app.request("/session", {"capabilities": {"alwaysMatch": {
                 "webkitgtk:browserOptions": {"binary": str(BINARY), "args": []}}}})
             app.session = "/session/" + session["sessionId"]
-            exercise(app, bus, db, hour, yesterday, today)
+            exercise(app, bus, db, config, hour, yesterday, today)
         finally:
             try:
                 app.close()
