@@ -706,6 +706,52 @@ Installed the RPM into a disposable RPM root and launched its desktop entry in a
 
 Built the Ubuntu 24.04 amd64 DEB with the existing script in a disposable container. Its SHA-256 is `c22b84ff5d1b0036dd06f5222817127c789f1c5f84d564d628debd51946006b3`. Inspected the control metadata and payload, validated its desktop entry, and confirmed that the launcher and icon match the RPM. The build emitted `dpkg-shlibdeps` warnings about libc diversions and staging paths. Next, install the DEB in an Ubuntu GNOME session and check the app grid, running window, and dock in both themes.
 
+## 2026-12-12 · Merge ClearWire branding and verify the main Fedora candidate
+
+Merged [README and MIT license PR #2](https://github.com/MovinVinusandha/ClearWire/pull/2) at `37cc92db60ec9c889be228059aaa5b2fbf8bb595`, then refreshed the stacked PR's base. Verified that [app branding PR #3](https://github.com/MovinVinusandha/ClearWire/pull/3) showed only four branding files and merged it at `11dc18454c1eb62573d41038359b99abb7d4f2a4`. Both PR Fedora checks passed. Root and desktop formatting, root Clippy, 18 locked tests, npm clean install, TypeScript, the locked desktop build, and diff checks passed.
+
+[Main Fedora Preview RPM run 48960726822](https://github.com/MovinVinusandha/ClearWire/actions/runs/48960726822) passed at the final merge SHA. Downloaded [artifact 16611511524](https://github.com/MovinVinusandha/ClearWire/actions/runs/48960726822/artifacts/16611511524), named `traffic-monitor-fedora-45-x86_64-11dc18454c1eb62573d41038359b99abb7d4f2a4`. The candidate is `traffic-monitor-0.1.0-0.preview.2.fc45.x86_64.rpm`, SHA-256 `7d03ba9db80bf04b33de646c03247e4b7985b9352a551175e8f25c0b0b55afb7`. Verified the workflow checksum, RPM digests, MIT license text, desktop entry, approved PNG, recorder binary and user service, and GNOME extension payload.
+
+No disposable Fedora GNOME VM or graphical test-account login was available. The host is Fedora 45 with GNOME Shell 51.1. The candidate's launcher and window grouping, controlled application transfer, panel response, and recorder behavior after logout and login in both startup modes remain pending. Next, install the exact candidate in a disposable Fedora GNOME login and run those checks before replacing the draft assets.
+
+Updated the [existing draft prerelease notes](https://github.com/MovinVinusandha/ClearWire/releases/tag/untagged-a225df080f47703372e0) to identify the candidate and pending checks. The draft target and attached pair still come from `61682db11435f5e8228a8c7ffb71b00ff68ceff2`. Downloaded the retained pair again, compared both files byte for byte, and rechecked the checksum and RPM digests. Draft and prerelease flags are enabled. No public tag exists. This entry is local so the tested merge SHA stays at the tip of main.
+
+## 2026-12-12 · Recheck the Fedora draft publication conditions
+
+Re-downloaded the attached RPM and checksum for proposed tag `v0.1.0-preview.1`. The checksum and RPM digests passed, and SHA-256 `3d9148b529d46e0e7da2024bba07280ea6ede87f6a9add2d4e408c92817665bf` matched the package verification entry for main ancestor `61682db11435f5e8228a8c7ffb71b00ff68ceff2`. Its packaged icon differs from the approved ClearWire mark. The draft notes and session log record pending installed checks for this attachment, and the branded main candidate remains separate. Left the draft untouched. Next, complete the four graphical acceptance checks against the branded candidate's exact SHA-256 in a disposable Fedora GNOME login.
+
+## 2026-12-12 · Recheck desktop acceptance for the branded Actions RPM
+
+Downloaded [artifact 16611511524](https://github.com/MovinVinusandha/ClearWire/actions/runs/48960726822/artifacts/16611511524) into a fresh directory. Confirmed the successful main run at `11dc18454c1eb62573d41038359b99abb7d4f2a4`, the supplied SHA-256 `7d03ba9db80bf04b33de646c03247e4b7985b9352a551175e8f25c0b0b55afb7`, RPM digests, MIT license, desktop entry, approved icon, recorder unit, and GNOME extension files. The SHA differs from the old draft attachment.
+
+Installed the exact RPM into a disposable RPM root and compared the installed launcher, binaries, icon, and extension code with the inspected payload. In a headless Fedora 45 x86_64 GNOME Shell 51.1 smoke test, the approved icon appeared in the grid and running dash in both themes. GNOME grouped the launched window under `Traffic Monitor.desktop` and loaded ClearWire Panel from the disposable RPM root. The panel displayed an idle rate. GNOME logged disposal warnings from the extension while the test compositor shut down.
+
+Both libvirt inventories were empty and the current desktop was the only graphical login. No real test-account login with a systemd user manager was available. Acceptance remains pending for branding in that environment, received-byte growth during a controlled download, the panel menu and live response, and logout/login with recording startup enabled and disabled. Next, run those checks in a disposable Fedora 45 GNOME login and record results against this candidate's SHA-256. The draft target and existing RPM/checksum pair were left untouched.
+
+## 2026-12-12 · Verify installed ClearWire assets after same-version replacement
+
+Compared the host's installed desktop and recorder binaries, launcher, icon, and packaged panel code byte for byte with the verified branded Actions RPM. GTK resolved the launcher to the approved packaged icon. The running recorder still held the replaced executable, so restarted the already-enabled user service and verified the new process uses the candidate binary. Preserved service enablement and the history database.
+
+GNOME was loading an identical user-local panel extension. Moved that copy into a user-local backup without changing the enabled preference. The current Shell still reports the loaded copy. Next, sign out and back in, confirm GNOME selects the packaged extension and refreshes the app grid and dash, and verify recorder behavior in both login modes before opening the app. The draft remains outside this host repair.
+
+## 2026-12-14 · Begin branded Fedora real-login acceptance
+
+Confirmed Fedora 45 x86_64 with GNOME Shell 51.1. The installed launcher, icon, binaries, running recorder, and packaged panel code match the Actions payload from `11dc18454c1eb62573d41038359b99abb7d4f2a4` (RPM SHA-256 `7d03ba9db80bf04b33de646c03247e4b7985b9352a551175e8f25c0b0b55afb7`). GNOME loads the enabled extension from `/usr/share/gnome-shell/extensions/`. Initial app panel preferences are on, Both rates. Recorder startup is enabled and the service is active. GNOME session 2 and recorder PID 3844 both began at 18:15:20 local time.
+
+Branding, per-app accounting, live panel response, and enabled and disabled login acceptance are pending in the current test. Next, complete the enabled logout/login checkpoint before opening ClearWire. Compare the new login and recorder timestamps and check whether the recorder PID changed before starting a synthetic transfer. Preferences, history, and the release draft were left untouched.
+
+### Enabled checkpoint and controlled transfer
+
+The return check still showed GNOME session 2 and recorder PID 3844 from the pre-logout baseline. Enabled login startup remains pending. GNOME reports the packaged panel extension active. Per-app accounting passed: a rate-limited synthetic loopback TCP transfer using curl increased received bytes from 0 to 6,065,153 in 18 samples over 22:57:05–22:57:56 local time, end exclusive. The panel D-Bus state reported 122 KB/s received during the transfer. Panel menu observation and app-grid/dock observation remain pending. The disabled login check has yet to run. No preferences or draft assets were changed.
+
+### Enabled return and pre-window capture
+
+A real GNOME Wayland login created session 5 at 23:00:30. ClearWire's window was closed, and the enabled recorder remained active as PID 3844. The boot journal shows its user manager started it at the first graphical login at 18:15:20, after a boot at 18:14:36. The user manager and the recorder stayed up during the second login. GNOME loaded the packaged panel extension. With the window closed, a synthetic loopback curl download increased received bytes from 0 to 2,906,113 across 13 samples between 23:05:18 and 23:05:44. Enabled startup on a fresh manager and capture before opening the window passed. Disabled startup, live panel menu observation, and branding in the app grid and dock remain pending. Draft target and assets were untouched.
+
+### Disabled state and restoration
+
+The disabled service was manually stopped after its previous process survived sign-out. On return, the service was still disabled and inactive with MainPID 0 before opening Traffic Monitor. Host logind reported the same GNOME session 7 and user manager as immediately before the stop, so the disabled transition across a distinct login could not be independently verified. Restored the original enabled/active service and verified the running binary against the branded Actions payload. Panel preferences were still on/Both and GNOME reported the packaged extension enabled and active. The draft remains untouched. Per-app accounting passed. Installed branding, live panel menu response, and full login acceptance remain pending.
+
 ## 2026-12-14 · Unify recorder controls and finish ClearWire branding
 
 Fedora 45 had preview 2 installed with its recorder active and enabled. Logind showed two sessions and lingering disabled. Native WebKit testing of the installed baseline with an isolated fake user manager confirmed the login toggle worked and Settings lacked Record now and Stop recording. The old desktop Stop path targeted an in-process worker. Settings now controls the packaged systemd unit for manual recording and login startup, and polls the two states independently. Fedora's Syncthing package and upstream systemd instructions provided the precedent for distinct start, stop, enable and disable actions.
@@ -737,3 +783,19 @@ Automated: the extension lifecycle regression failed against 03f2c9b and passed 
 Fedora preview 4 RPM SHA-256 is 2ba3d92ea41aebeb2b7552b5749d140461d9c428b0d6f2613f451c3aedd5d7d0. RPM digests passed and the version 4 packaged extension files matched source. The recorder unit matched the installed one byte for byte.
 
 Real login with preview 4 is pending. The agent environment blocks sudo privilege elevation. After installing the candidate, confirm the off setting saved with recorder startup enabled, sign out manually, and check the indicator before opening ClearWire. Confirm the loaded system extension is version 4, record the service state, then open ClearWire and verify that turning the panel on shows it once. The draft release was untouched.
+
+## 2026-12-15 · Trace panel preference writes after login
+
+Confirmed Fedora preview 4 and the active packaged extension version 4. The desktop and GNOME resolve the same panel preference path. At inspection it contained on/Both. A live watch observed alternating off and on writes ending on. The installed binary passed the isolated native save test. The file shows why GNOME displayed the indicator at login, but the source of the writes back to on during the reported session remains unconfirmed.
+
+Settings now submits visibility and rate-display changes independently, applies each change to the current backend value, and guards against overlapping saves and stale polls. A display update can no longer reapply stale visibility. The recorder startup path and host settings were untouched.
+
+Desktop formatting, the focused Rust test, extension regression, native Settings regression, npm clean install, TypeScript checking and the locked Tauri build passed. Fedora preview 5 RPM digests passed. SHA-256 is 19596beab241914caa9275b1e61548269696c3d5f7dc232fe1bb5cc3c2152dc7. Next, monitor the saved value around one deliberate off click and through a real GNOME sign-out and sign-in.
+
+## 2026-12-15 · Link the GNOME panel and recorder at login
+
+The user asked for login startup to control both the recorder and panel while keeping Show panel indicator as a session-only override. ClearWire Panel now initializes visibility from the packaged unit's persistent enablement when GNOME loads the extension for the session. The extension asks the same systemd user manager to start or stop only the packaged unit, covering a graphical login that reuses a running user manager. Session visibility is stored in the user runtime directory and reset at the next GNOME session. The rate-display choice remains in the user configuration file. The host's installed package, recorder and preferences were untouched.
+
+Root formatting, Clippy and 18 tests, desktop formatting, the focused Rust preference test, the modeled GNOME lifecycle regression, npm clean install, TypeScript and the locked Tauri production build passed. Fedora preview 6 RPM digests passed. SHA-256 is f2ca2887fd5b73b9cae01c4275867d32db4e3034059b1daa450a5ba4636fc2dd. The packaged extension matched source, the recorder unit matched the installed one, and the native Settings integration test passed against the extracted RPM binary with temporary preferences.
+
+Pending real Fedora GNOME login. Install preview 6 with the packaged extension enabled. Set login startup on and hide the panel for the current session. Sign out and in and verify the recorder is active and the panel shows before opening ClearWire. Repeat with login startup off and the panel shown for the current session, then verify recording is inactive and the panel hidden before opening the app.

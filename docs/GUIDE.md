@@ -59,7 +59,7 @@ The desktop and panel always show **All connections**, including recorded applic
 
 The totals below the graph use the same local calendar period and inclusive-start, exclusive-end boundaries as the main window’s calendar. Application totals match the sidebar Sent and Received strips. The current period moves with the local calendar. An explicitly selected past period stays pinned across restarts. Selecting a tree row scopes the center chart and Summary. The Sent and Received figures are read-only.
 
-With **Show panel indicator** enabled, the packaged GNOME extension starts the panel at login without opening the main window. The recorder has its own setting under **Recording**.
+With ClearWire Panel enabled in GNOME Extensions, **Start automatically at login** sets both login defaults. When enabled, recording starts and the panel appears with the main window closed. When disabled, recording stays stopped and the panel stays hidden. **Show panel indicator** changes visibility for the current GNOME session. The display choice is saved across logins.
 
 Closing the main window leaves an enabled indicator running while the GNOME extension is active. Use **Open ClearWire** to reopen the main window, **Settings** to adjust preferences, or **Quit ClearWire** in the panel menu to exit the UI. The independently managed recorder and its login startup setting are preserved.
 
@@ -130,7 +130,7 @@ sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-mon
 traffic-monitor --help
 ```
 
-The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 4, GNOME 45–51).
+The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 5, GNOME 45–51).
 
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
 

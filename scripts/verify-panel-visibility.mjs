@@ -8,8 +8,10 @@ const source = readFileSync(new URL('../desktop/gnome-panel/extension.js', impor
     .replace(/^import .*;$/gm, '')
     .replace('export default class', 'globalThis.Panel = class');
 
-async function check(saved) {
-    let preference = saved;
+async function check(autoStart) {
+    let preference = autoStart ? 'off' : 'on';
+    const recorderActions = [];
+    let finishStartup;
     let replyEnabled = true; // A surviving desktop can still report its cached value.
     let started = 0;
     let attached = 0;
@@ -31,12 +33,23 @@ async function check(saved) {
     const Gio = {
         Cancellable: class { is_cancelled() { return false; } },
         File: { new_for_path: () => ({
-            load_contents: () => [true, Buffer.from(`${preference}\nboth\n`)],
+            load_contents: () => [true, Buffer.from(preference)],
+            replace_contents: bytes => { preference = Buffer.from(bytes).toString(); },
             monitor_file: () => ({ connect: (_, callback) => { onChanged = callback; } }),
         }) },
         FileMonitorFlags: { WATCH_MOVES: 1 },
-        Subprocess: { new: () => { started++; } },
-        SubprocessFlags: { NONE: 0 },
+        FileCreateFlags: { REPLACE_DESTINATION: 1 },
+        Subprocess: { new: args => {
+            if (args.includes('show')) return {
+                communicate_utf8_async: (_input, _cancel, callback) => { finishStartup = () => callback({
+                    communicate_utf8_finish: () => [true, `LoadState=loaded\nFragmentPath=/usr/lib/systemd/user/traffic-monitor.service\nUnitFileState=${autoStart ? 'enabled' : 'disabled'}\n`],
+                    get_successful: () => true,
+                }); },
+            };
+            if (args.includes('--panel-only')) started++;
+            else recorderActions.push(args.at(-2));
+        } },
+        SubprocessFlags: { NONE: 0, STDOUT_PIPE: 1, STDERR_SILENCE: 2 },
         BusNameOwnerFlags: { DO_NOT_QUEUE: 0 },
         BusNameWatcherFlags: { NONE: 0 },
         DBusCallFlags: { NO_AUTO_START: 0 },
@@ -53,8 +66,8 @@ async function check(saved) {
         } } },
     };
     const context = vm.createContext({
-        TextDecoder, Gio, PACKAGE_VERSION: '51', Extension: class {},
-        GLib: { build_filenamev: parts => parts.join('/'), get_user_config_dir: () => '/config',
+        TextDecoder, TextEncoder, Gio, PACKAGE_VERSION: '51', Extension: class {},
+        GLib: { build_filenamev: parts => parts.join('/'), get_user_runtime_dir: () => '/runtime',
             find_program_in_path: () => '/usr/bin/traffic-monitor-desktop', timeout_add_seconds: () => 1 },
         Clutter: { ActorAlign: {}, Orientation: {} },
         St: { Label: Actor, BoxLayout: Actor, DrawingArea: Actor },
@@ -74,15 +87,19 @@ async function check(saved) {
         await Promise.resolve();
     };
 
-    // The recorder may already be active. Only the desktop D-Bus owner
-    // appears later, and even a positive rate reply must honor saved off.
+    // Start with the opposite visibility from a preceding login. The
+    // desktop may connect later and report a positive rate even when hidden.
     panel.enable();
     hidden();
     onVanished();
-    assert.equal(started, Number(saved === 'on'));
+    assert.equal(started, 0);
+    finishStartup();
+    assert.equal(preference, autoStart ? 'on' : 'off');
+    assert.deepEqual(recorderActions, [autoStart ? 'start' : 'stop']);
+    assert.equal(started, Number(autoStart));
     onAppeared();
     await flush();
-    if (saved === 'off') hidden();
+    if (!autoStart) hidden();
     else assert.equal(panel._button.container.visible, true);
     assert.equal(attached, 1);
 
@@ -101,6 +118,6 @@ async function check(saved) {
     assert.equal(attached, 1);
 }
 
-await check('off');
-await check('on');
-console.log('PASS: saved off/on, late desktop owner, live toggle, and stale reply after disabling');
+await check(false);
+await check(true);
+console.log('PASS: login defaults and recorder actions, late desktop owner, session override, and stale reply');

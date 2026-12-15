@@ -89,7 +89,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn keeps_running(&self) -> bool {
-        self.preferences.lock().unwrap().enabled && self.host.lock().unwrap().is_some()
+        session_panel_enabled() && self.host.lock().unwrap().is_some()
     }
 }
 
@@ -173,7 +173,8 @@ fn register(app: &AppHandle) -> Result<(), glib::Error> {
         &interface,
         move |_, sender, _, _, method, args, call| {
             let panel = ui.state::<Panel>();
-            let preferences = panel.preferences.lock().unwrap().clone();
+            let mut preferences = panel.preferences.lock().unwrap().clone();
+            preferences.enabled = session_panel_enabled();
             match method {
                 "GetState" => {
                     let (scale, anchor) = panel
@@ -360,6 +361,14 @@ pub(crate) fn custom_interfaces(path: &std::path::Path, source: &str) -> Vec<Str
     names
 }
 
+fn session_panel_file() -> std::path::PathBuf {
+    glib::user_runtime_dir().join("clearwire-panel-visibility")
+}
+
+fn session_panel_enabled() -> bool {
+    fs::read(session_panel_file()).is_ok_and(|value| value == b"on")
+}
+
 fn load_preferences(app: &AppHandle) {
     let result = config_file(app)
         .ok()
@@ -367,8 +376,9 @@ fn load_preferences(app: &AppHandle) {
     if let Some(saved) = result {
         let mut lines = saved.lines();
         let preferences = Preferences {
-            enabled: lines.next() == Some("on"),
-            display: match lines.next() {
+            enabled: false,
+            // The first line was the persistent indicator setting in older previews.
+            display: match lines.nth(1) {
                 Some("upload") => Display::Upload,
                 Some("download") => Display::Download,
                 Some("combined") => Display::Combined,
@@ -379,6 +389,24 @@ fn load_preferences(app: &AppHandle) {
     }
 }
 
+#[derive(Deserialize)]
+pub struct PreferenceChange {
+    enabled: Option<bool>,
+    display: Option<Display>,
+}
+
+impl PreferenceChange {
+    fn apply(self, mut saved: Preferences) -> Preferences {
+        if let Some(enabled) = self.enabled {
+            saved.enabled = enabled;
+        }
+        if let Some(display) = self.display {
+            saved.display = display;
+        }
+        saved
+    }
+}
+
 #[derive(Serialize)]
 pub struct Settings {
     preferences: Preferences,
@@ -386,23 +414,38 @@ pub struct Settings {
 }
 
 #[tauri::command]
-pub fn panel_settings(app: AppHandle, value: Option<Preferences>) -> Result<Settings, String> {
+pub fn panel_settings(app: AppHandle, value: Option<PreferenceChange>) -> Result<Settings, String> {
     let state = app.state::<Panel>();
     let mut preferences = state.preferences.lock().unwrap();
-    if let Some(value) = value {
-        let path = config_file(&app).map_err(|error| error.to_string())?;
-        fs::create_dir_all(path.parent().expect("config directory"))
-            .map_err(|error| error.to_string())?;
-        let enabled = if value.enabled { "on" } else { "off" };
-        let display = match value.display {
-            Display::Upload => "upload",
-            Display::Download => "download",
-            Display::Combined => "combined",
-            Display::Both => "both",
-        };
-        glib::file_set_contents(path, format!("{enabled}\n{display}\n").as_bytes())
-            .map_err(|error| error.to_string())?;
-        *preferences = value;
+    preferences.enabled = session_panel_enabled();
+    if let Some(change) = value {
+        let visibility_changed = change.enabled.is_some();
+        let display_changed = change.display.is_some();
+        let value = change.apply(preferences.clone());
+        if display_changed {
+            let path = config_file(&app).map_err(|error| error.to_string())?;
+            fs::create_dir_all(path.parent().expect("config directory"))
+                .map_err(|error| error.to_string())?;
+            let display = match value.display {
+                Display::Upload => "upload",
+                Display::Download => "download",
+                Display::Combined => "combined",
+                Display::Both => "both",
+            };
+            glib::file_set_contents(path, format!("off\n{display}\n").as_bytes())
+                .map_err(|error| error.to_string())?;
+            preferences.display = value.display;
+        }
+        if visibility_changed {
+            let visibility = if value.enabled {
+                b"on".as_slice()
+            } else {
+                b"off".as_slice()
+            };
+            glib::file_set_contents(session_panel_file(), visibility)
+                .map_err(|error| error.to_string())?;
+            preferences.enabled = value.enabled;
+        }
     }
     let available = state.host.lock().unwrap().is_some();
     Ok(Settings {
@@ -576,5 +619,32 @@ mod tests {
             received: None,
         };
         assert_eq!(panel_text(Display::Combined, partial), "—");
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+
+    #[test]
+    fn display_change_preserves_off_and_visibility_change_preserves_display() {
+        let saved = Preferences {
+            enabled: true,
+            display: Display::Combined,
+        };
+        let off = PreferenceChange {
+            enabled: Some(false),
+            display: None,
+        }
+        .apply(saved);
+        assert!(!off.enabled);
+        assert!(matches!(off.display, Display::Combined));
+        let updated = PreferenceChange {
+            enabled: None,
+            display: Some(Display::Download),
+        }
+        .apply(off);
+        assert!(!updated.enabled);
+        assert!(matches!(updated.display, Display::Download));
     }
 }

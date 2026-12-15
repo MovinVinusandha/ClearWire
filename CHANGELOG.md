@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- On GNOME, Start automatically at login now sets both recorder and panel startup. Show panel indicator applies to the current session.
+
 - Settings can start and stop the packaged recorder independently of its login startup preference.
 - GNOME shows an enabled ClearWire panel indicator at login, with the main window closed.
 - GNOME keeps the panel indicator hidden when Show panel indicator is off, including when the desktop connects after login.
+- Panel visibility and rate display are saved independently so changing the display cannot overwrite the saved visibility.
 - Linux launchers, window titles, and package descriptions identify the app as ClearWire. The packages include the approved scalable icon.
 
 - Use the approved ClearWire mark for Linux launchers, desktop windows, and the webview favicon.
