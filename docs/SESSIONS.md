@@ -799,3 +799,31 @@ The user asked for login startup to control both the recorder and panel while ke
 Root formatting, Clippy and 18 tests, desktop formatting, the focused Rust preference test, the modeled GNOME lifecycle regression, npm clean install, TypeScript and the locked Tauri production build passed. Fedora preview 6 RPM digests passed. SHA-256 is f2ca2887fd5b73b9cae01c4275867d32db4e3034059b1daa450a5ba4636fc2dd. The packaged extension matched source, the recorder unit matched the installed one, and the native Settings integration test passed against the extracted RPM binary with temporary preferences.
 
 Pending real Fedora GNOME login. Install preview 6 with the packaged extension enabled. Set login startup on and hide the panel for the current session. Sign out and in and verify the recorder is active and the panel shows before opening ClearWire. Repeat with login startup off and the panel shown for the current session, then verify recording is inactive and the panel hidden before opening the app.
+
+## 2026-12-15 · Confirm preview 6 login behavior
+
+The tester confirmed both Fedora GNOME login cases on the installed preview 6 before opening ClearWire. With login startup enabled, the panel appeared and the recorder ran. With startup disabled, the panel stayed hidden and the recorder stayed stopped. These observations apply to the local preview 6 RPM. The merged build is tracked by Actions run 49463815943.
+
+Fedora Actions retry 49465993259 produced the merged RPM at 4465e0f, SHA-256 6873a60f618a193ee3836fd5aec9cedf733607a90d898ef06e91e7eb4398e93e. Checksum and RPM digests passed; the package is unsigned. Its panel files, systemd unit, branding and launcher matched the installed preview 6. The CLI and desktop binaries differed. The packaged extension passed the modeled login lifecycle check; the extracted desktop passed the graphical Settings regression using temporary history and a simulated service manager. Updated and re-downloaded both draft assets, verified byte identity, target, draft and prerelease flags. Exact CI RPM was not installed over the higher-numbered local preview. Next step is maintainer review of the unpublished draft.
+
+## 2026-12-15 · Clarify Fedora prerelease installation
+
+Updated the README and GitHub draft description to explain the in-app recording controls, optional terminal setup, and RPM checksum verification. Removed the Ubuntu badge because the draft contains only the Fedora RPM and checksum. The README links to the local Ubuntu package instructions.
+
+Checked the documentation diff and queried GitHub to confirm the updated description, draft and prerelease flags, candidate commit, and digests for both assets. No remote tags were listed. The exact CI RPM still awaits a real Fedora GNOME login check. Next, review the draft and create the annotated `v0.1.0-preview.1` tag at the candidate commit when the release is approved.
+
+## 2026-12-15 · Name the first release Alpha 1
+
+Renamed the GitHub draft to ClearWire 0.1.0 Alpha 1, switched the proposed tag to `v0.1.0-alpha.1`, and shortened the notes to Fedora install and recording instructions. Updated the README to call the release an alpha.
+
+Verified the draft and prerelease flags, target commit, and both asset digests on GitHub. The RPM filename still contains its package build identifier, `preview.2`. The exact CI RPM is still pending a real Fedora GNOME login check. Create the annotated alpha tag after release approval.
+
+## 2026-12-15 · Add alpha features and rename draft downloads
+
+Expanded the draft with a short overview, feature list, checksum and install commands, and optional recorder commands. The README install command now accepts both the alpha and workflow filenames.
+
+Verified the renamed RPM byte for byte against the previous attachment, checked its RPM digests and new checksum file, and matched both local digests to GitHub. Confirmed the unpublished prerelease now lists only the alpha-named RPM and checksum and still targets 4465e0f. The RPM retains its internal package version. The next verification is a real Fedora GNOME login with this exact CI RPM.
+
+## 2026-12-15 · Use alpha in the release name and downloads
+
+Renamed the draft to ClearWire 0.1.0 alpha and set its proposed tag to `v0.1.0-alpha`. Renamed the RPM attachment, regenerated the checksum to reference the new filename, and updated the install commands. Verified both GitHub digests against the local files and confirmed the release remains a draft prerelease at 4465e0f. The candidate RPM bytes are unchanged. The real Fedora GNOME login check still applies to this candidate.
