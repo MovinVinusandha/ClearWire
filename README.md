@@ -1,25 +1,19 @@
 <p align="center"><img src="docs/images/clearwire-mark.svg" width="96" alt=""></p>
 <h1 align="center">ClearWire</h1>
 <p align="center">
-  <a href="#install"><img alt="Fedora 45" src="https://img.shields.io/badge/Fedora-45-294172?logo=fedora&amp;logoColor=white"></a>
-  <a href="docs/GUIDE.md#install-the-ubuntu-preview"><img alt="Ubuntu 24.04" src="https://img.shields.io/badge/Ubuntu-24.04-E95420?logo=ubuntu&amp;logoColor=white"></a>
-  <a href="docs/GUIDE.md#run-locally"><img alt="Rust CLI" src="https://img.shields.io/badge/Rust-CLI-805339?logo=rust&amp;logoColor=white"></a>
-  <a href="docs/GUIDE.md"><img alt="UI Tauri" src="https://img.shields.io/badge/UI-Tauri-087c88?logo=tauri&amp;logoColor=white"></a>
-  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-308043?logo=opensourceinitiative&amp;logoColor=white"></a>
+  <img src="https://img.shields.io/badge/Linux-Fedora%2045-294172?style=flat&amp;logo=fedora&amp;logoColor=white" alt="Linux: Fedora 45" />
+  <img src="https://img.shields.io/badge/Rust-2021-b7410e?style=flat&amp;logo=rust" alt="Rust, 2021 edition" />
+  <img src="https://img.shields.io/badge/UI-Tauri-8b7cff?style=flat" alt="Tauri UI" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3da639?style=flat" alt="MIT license" /></a>
 </p>
-<p align="center">See which apps use your network, where they connect, and how much data they transfer.</p>
+<p align="center">A Linux network monitor for seeing which apps are online, where they connect, and how much data they send and receive.</p>
 <p align="center"><a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#see-your-first-recording">First recording</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
-![ClearWire Speed view with application usage on the left, upload and download rates in the center, and traffic totals on the right](docs/images/speed.png)
+![ClearWire live upload and download speeds, app list, and traffic summary](docs/images/live-speed.png)
 
-<details>
-<summary>View the destination map</summary>
-
-![ClearWire showing the atlas-demo application, its selected destination near Dublin, and the bytes sent and received](docs/images/destination-map.png)
-
-*Destination map from an earlier Linux preview, using synthetic traffic.*
-
-</details>
+| Application traffic | Destination map |
+| :---: | :---: |
+| [![App Usage chart showing data transferred by each application in 30-second intervals](docs/images/app-usage.png)](docs/images/app-usage.png) | [![Explore connections on the ClearWire map](docs/images/live-map.png)](docs/images/live-map.png) |
 
 ## Features
 
@@ -31,21 +25,31 @@
 
 ## Install
 
-The RPM targets **Fedora 45 on x86_64**. Download the RPM and its matching checksum together as a ZIP artifact from successful [Fedora Preview RPM runs on main](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml). GitHub requires sign-in for workflow artifacts.
+ClearWire’s first **alpha** targets **Fedora 45 on x86_64**. See [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) for published downloads. Preview builds are also available as ZIP artifacts from successful [Fedora Preview RPM runs on main](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml). GitHub requires sign-in for workflow artifacts.
 
-Put the two files in an empty directory, extracting the ZIP first if needed. From that directory run:
+Put the RPM and its matching `.sha256` file in an empty directory. Extract the ZIP first if you downloaded a workflow artifact. To verify the download and install the RPM, run:
 
 ```sh
-sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-monitor-*.rpm
+sha256sum --check ./*.rpm.sha256 && sudo dnf install ./*.rpm
 ```
 
-The preview RPM is unsigned. See the [Fedora installation guide](docs/GUIDE.md#fedora-rpm-preview) for signature-policy troubleshooting, upgrades, and removal. An [Ubuntu 24.04 amd64 preview](docs/GUIDE.md#install-the-ubuntu-preview) is also available to build locally.
+The preview RPM is unsigned. See the [Fedora installation guide](docs/GUIDE.md#fedora-rpm-preview) for signature-policy troubleshooting, upgrades, and removal. Ubuntu 24.04 amd64 users can [build a local Debian package](docs/GUIDE.md#install-the-ubuntu-preview).
 
 ## See your first recording
 
-1. Open **ClearWire** from the applications menu. Under **Settings → Recording**, enable **Start automatically at login**. This starts the recorder immediately and at future logins. Turning it off later leaves the current recording running.
+1. Open **ClearWire** from the applications menu and go to **Settings → Recording**. Select **Record now** to start the background recorder, or enable **Start automatically at login** to start it now and at future logins. Both controls work directly in the app. Turning off login startup leaves the current recording running. Use **Stop recording** to end it.
 2. Start a download that lasts several seconds. Expand **All connections** and select an app. **Speed** shows transfer rates, **App Usage** shows data volume, and **Summary** separates sent and received bytes for the selection.
 3. To see traffic in the GNOME top bar, enable **ClearWire Panel** in GNOME Extensions. The indicator follows **Start automatically at login** at sign-in. Use **Settings → Panel indicator → Show panel indicator** to change it for your current session. Click the rates in the top bar to open its traffic graph.
+
+For optional terminal setup, run these commands as your desktop user:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now traffic-monitor.service
+systemctl --user is-active traffic-monitor.service
+```
+
+The last command prints `active` when the recorder is running.
 
 **Coverage.** The packaged recorder samples TCP connections. Short connections can fall between samples, and traffic whose owner cannot be identified appears under **Unattributed**. Interface totals include additional traffic and packet overhead. The [optional Linux collector](docs/GUIDE.md#enable-enhanced-tcp-and-udp-recording) adds TCP and UDP flow recording.
 
