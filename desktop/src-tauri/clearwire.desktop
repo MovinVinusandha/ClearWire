@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ClearWire
+Comment=Browse locally recorded network usage
+Exec=traffic-monitor-desktop
+Icon=traffic-monitor-desktop
+StartupWMClass=traffic-monitor-desktop
+Terminal=false
+Categories=Utility;
+Keywords=network;traffic;bandwidth;

@@ -45,9 +45,10 @@ const config = {
   bundle: {
     active: true,
     category: "Utility",
-    shortDescription: "Browse locally recorded network usage",
+    shortDescription: "ClearWire network usage monitor",
     linux: {
       deb: {
+        desktopTemplate: repo + "/desktop/src-tauri/clearwire.desktop",
         section: "net",
         depends: [
           ...dependencies.split(", "),
@@ -61,6 +62,7 @@ const config = {
           ...extensionFiles,
           "/usr/share/doc/traffic-monitor/copyright": repo + "/LICENSE",
           "/usr/bin/traffic-monitor": repo + "/target/release/traffic-monitor",
+          "/usr/share/icons/hicolor/scalable/apps/traffic-monitor-desktop.svg": repo + "/docs/images/clearwire-mark.svg",
           "/usr/lib/systemd/user/traffic-monitor.service": stage + "/traffic-monitor.service",
         },
       },

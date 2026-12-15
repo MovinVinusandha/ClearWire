@@ -1,5 +1,5 @@
 [Unit]
-Description=Traffic Monitor background recorder
+Description=ClearWire background recorder
 StartLimitIntervalSec=60s
 StartLimitBurst=3
 

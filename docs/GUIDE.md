@@ -1,4 +1,4 @@
-# Traffic Monitor user and developer guide
+# ClearWire user and developer guide
 
 A Linux-first network monitor in early development. The Rust CLI shows live interface traffic and TCP connections by application and can record local usage history. An optional Linux eBPF collector records TCP and UDP by application and remote endpoint. The desktop app browses recorded traffic by application, domain, server IP, country, or network interface.
 
@@ -10,7 +10,7 @@ The local `.deb` preview targets **Ubuntu 24.04 LTS (amd64)** with a graphical l
 sudo apt install ./traffic-monitor_0.1.0-preview.1_amd64.deb
 ```
 
-Open **Traffic Monitor** from the application menu or run `traffic-monitor-desktop`. Use the separate `traffic-monitor` executable to record and query history.
+Open **ClearWire** from the application menu or run `traffic-monitor-desktop`. Use the separate `traffic-monitor` executable to record and query history.
 
 ```sh
 traffic-monitor --help
@@ -20,7 +20,7 @@ traffic-monitor --help
 
 Recording and login startup are opt-in. The desktop opens the timeline on the elapsed part of the current local clock hour. Close and reopen the window while recording to return to the same on-disk history. Open **Settings → Appearance** from the sliders button above Search to follow the system theme or choose Light or Dark.
 
-Open **Settings → Recording** and turn on **Start automatically at login** to start the packaged recorder now and at future logins. Turning it off disables future login startup and leaves the current recording running. This control uses the systemd user service and shows startup errors; it is unavailable when the packaged unit is missing or a custom user unit overrides it.
+Open **Settings → Recording** to see the current service state and login preference. **Record now** and **Stop recording** control the packaged recorder and preserve existing history and the login preference. Turn on **Start automatically at login** to start the packaged recorder now and at future logins. Turning it off disables future login startup and leaves the current recording running. The controls use the systemd user service and show startup errors. For a source build without the packaged unit, use the CLI or manage a custom unit separately.
 
 Run the following as your desktop user. Reload the user manager after installing, then start recording when you want it.
 
@@ -58,6 +58,8 @@ Click the rates in the GNOME top bar to open the native traffic menu below the i
 The desktop and panel always show **All connections**, including recorded application traffic, services and **Unattributed** across all adapters. There is no traffic-source setting. Previously saved adapter choices are ignored. The panel averages observed application bytes over five seconds. A dash represents an unavailable direction. **Recording stopped** and **Traffic unavailable** describe recorder and database state. The panel uses a five-minute graph with five-second buckets and one scale for both directions. Unrecorded buckets leave gaps. The graph refreshes while the menu is open.
 
 The totals below the graph use the same local calendar period and inclusive-start, exclusive-end boundaries as the main window’s calendar. Application totals match the sidebar Sent and Received strips. The current period moves with the local calendar. An explicitly selected past period stays pinned across restarts. Selecting a tree row scopes the center chart and Summary. The Sent and Received figures are read-only.
+
+With ClearWire Panel enabled in GNOME Extensions, **Start automatically at login** sets both login defaults. When enabled, recording starts and the panel appears with the main window closed. When disabled, recording stays stopped and the panel stays hidden. **Show panel indicator** changes visibility for the current GNOME session. The display choice is saved across logins.
 
 Closing the main window leaves an enabled indicator running while the GNOME extension is active. Use **Open ClearWire** to reopen the main window, **Settings** to adjust preferences, or **Quit ClearWire** in the panel menu to exit the UI. The independently managed recorder and its login startup setting are preserved.
 
@@ -128,7 +130,7 @@ sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-mon
 traffic-monitor --help
 ```
 
-The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 3, GNOME 45–51).
+The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 5, GNOME 45–51).
 
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
 
@@ -143,7 +145,7 @@ HOME="$preview_home" dnf4 --nogpgcheck install "$1"
 SH
 ```
 
-Open **Traffic Monitor** from GNOME Applications, or run `traffic-monitor-desktop`. In **Settings → Recording**, turn on **Start automatically at login** to start recording now and at future logins. Turning it off leaves the current recorder running. Recording remains opt-in; the equivalent terminal commands are:
+Open **ClearWire** from GNOME Applications, or run `traffic-monitor-desktop`. In **Settings → Recording**, turn on **Start automatically at login** to start recording now and at future logins. Turning it off leaves the current recorder running. Recording remains opt-in; the equivalent terminal commands are:
 
 ```sh
 systemctl --user daemon-reload
@@ -176,11 +178,11 @@ Removal clears package-owned files and preserves user history and preferences. S
 
 ### Verify the installed Fedora artifact
 
-Use a disposable Fedora GNOME VM or test account with a real graphical login, a systemd user session, and fresh history. Record the Fedora and GNOME Shell versions, run URL, artifact name, source commit, and verified checksum. Launch **Traffic Monitor** from GNOME Applications and run these checks with synthetic traffic only.
+Use a disposable Fedora GNOME VM or test account with a real graphical login, a systemd user session, and fresh history. Record the Fedora and GNOME Shell versions, run URL, artifact name, source commit, and verified checksum. Launch **ClearWire** from GNOME Applications and run these checks with synthetic traffic only.
 
 1. **App list.** Start recording in **Settings → Recording**. Run a rate-limited TCP transfer with a known program, such as `curl` against a test server, lasting several sampling intervals. Under **All connections**, confirm the program appears and its usage increases. Record the program, interval, and byte change.
 2. **GNOME top bar.** Enable the packaged extension and the panel indicator as described above. Open the indicator menu and confirm its graph or speed responds to the transfer. Compare sent and received totals with the bottom-left totals in the main window for the same calendar period, allowing for refresh timing and rounding.
-3. **Recording after login.** Enable **Start automatically at login** and record a baseline. Log out of the disposable session, log back in, and generate traffic before opening the app. Confirm the service was already active, the new traffic and baseline are both present, and only one recorder is running. Then disable startup, log out and back in again, and confirm the recorder stays stopped before opening the app.
+3. **Recording after login.** Enable **Start automatically at login** and record a baseline. Log out of the disposable session, log back in, and generate traffic before opening the app. Confirm the service was already active, the new traffic and baseline are both present, and only one recorder is running. Then disable startup, stop recording, log out and back in again, and confirm the recorder stays stopped before opening the app. Check for other sessions and lingering with loginctl and verify that the user manager actually restarted across each login.
 
 ### Build the Fedora preview locally
 
@@ -228,7 +230,7 @@ Each row filters to the intersection of its branch. For example, **shared.exampl
 
 Each tree row shows its combined sent and received usage for the full parent period chosen in the sidebar. Inspect a row for exact received and sent bytes, including unavailable directions. Arrow keys move and expand branches, and Enter or Space selects the focused row. Search by app name, domain, endpoint, country, or interface. Clearing search restores the prior expansion state. **Interfaces** remains a separate section for kernel interface counters.
 
-Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed launcher can supply a display name and icon, including direct launches with arguments and supported Flatpak or Snap matches backed by installed package metadata. Matching launchers can share an icon when their declarations agree. Supported browser launchers can also supply an icon for the exact binary they start. For example, two launchers for `fixture-client --profile …` can both declare `fixture-client.png`. Traffic Monitor keeps the recorded process name when the display name is ambiguous and uses a generic icon when it cannot resolve an icon. Inspect a row to distinguish identical display names by executable path. CLI history also lists executable paths.
+Traffic from a verified executable path stays grouped across process restarts. Separate paths stay selectable even when their process names or desktop display names match. A unique installed launcher can supply a display name and icon, including direct launches with arguments and supported Flatpak or Snap matches backed by installed package metadata. Matching launchers can share an icon when their declarations agree. Supported browser launchers can also supply an icon for the exact binary they start. For example, two launchers for `fixture-client --profile …` can both declare `fixture-client.png`. ClearWire keeps the recorded process name when the display name is ambiguous and uses a generic icon when it cannot resolve an icon. Inspect a row to distinguish identical display names by executable path. CLI history also lists executable paths.
 
 Destinations keep the exact IP address, port, transport protocol, and numeric IPv6 scope when recorded. A single exact match in `/etc/hosts` is the primary endpoint label. Domain grouping assigns a single exact label to each contribution and keeps subdomains distinct. Missing or ambiguous names appear under **Unknown domain**, or under the raw IP in Application grouping. A hosts-file label describes the address independently of the domain the application requested. Country uses the same offline estimates as Map. Private, loopback, and link-local destinations appear under **Local network**. Unresolved addresses appear under **Unknown country**, including when the database is absent. Map accounts for these destinations in its unplotted totals. Unresolved application ownership appears under **Unattributed**. Launcher and icon metadata refresh after desktop entries, the GTK icon theme, or a referenced icon file change. Restart the desktop to pick up changes to hosts-file names. Labels work offline without DNS or packet-content requests.
 
@@ -280,7 +282,7 @@ Select an application or endpoint, choose a time range, and open **Map** at the 
 
 The map fills the middle pane. Use **−** and **+** in the bottom-right corner to zoom. Two-finger scrolling and pinching on the touchpad zoom around the pointer. Drag or use the arrow keys to pan, and use the keyboard **+** and **−** when the map has focus. Without a device location, the map fits the available destinations. With a saved location, it opens centered and zoomed around the device estimate. Use **Home** or **Center on Device** to return to that view. **Fit Destinations** shows all plotted locations. Background refresh preserves manual pan and zoom. Click a marker or select a place under **Destinations** in the left toolbar to inspect full IP, port, protocol, IPv6 scope, application and sent and received bytes. Private, shared, loopback, link-local, and unresolved endpoints remain in the traffic tree and totals.
 
-Opening Traffic, Map, or Settings makes no external location requests. To estimate your device location, open **Settings → Device Location** and choose **Detect my location**. This action contacts ipify for your public IP and looks up the returned address in the local database. If the first request fails or the returned address has no local match, detection tries ipify’s IPv4 endpoint. Recorded destination addresses are looked up only in the local database. You can also enter a public IPv4 or IPv6 address with **Use IP**, or enter coordinates directly. Traffic Monitor saves only the coordinates for the laptop marker. If detection fails, destinations remain available and any saved location stays in place. Lines connect the approximate origin to mapped destinations in the selected time range. If you see the laptop but no lines, choose **All connections** and a wider time range. A VPN or proxy can affect the detected location. [ipify endpoint documentation](https://www.ipify.org/).
+Opening Traffic, Map, or Settings makes no external location requests. To estimate your device location, open **Settings → Device Location** and choose **Detect my location**. This action contacts ipify for your public IP and looks up the returned address in the local database. If the first request fails or the returned address has no local match, detection tries ipify’s IPv4 endpoint. Recorded destination addresses are looked up only in the local database. You can also enter a public IPv4 or IPv6 address with **Use IP**, or enter coordinates directly. ClearWire saves only the coordinates for the laptop marker. If detection fails, destinations remain available and any saved location stays in place. Lines connect the approximate origin to mapped destinations in the selected time range. If you see the laptop but no lines, choose **All connections** and a wider time range. A VPN or proxy can affect the detected location. [ipify endpoint documentation](https://www.ipify.org/).
 
 #### Install a local geolocation database
 
@@ -299,7 +301,7 @@ mkdir -p "$data_dir"
 gzip -dc /path/to/dbip-city-lite-YYYY-MM.mmdb.gz > "$data_dir/dbip-city-lite.mmdb"
 ```
 
-If the database was missing or unreadable, retry the lookup in **Device Location** after installing it. Restart Traffic Monitor after replacing a database that is already loaded. It tries the city database first and uses a country estimate when the source only has country information. The country CSV can also resolve addresses absent from the city database. If the files are missing or unreadable, the map still renders and the traffic tree and totals retain those endpoints. Lookups and rendering are local, with no remote tiles or address requests.
+If the database was missing or unreadable, retry the lookup in **Device Location** after installing it. Restart ClearWire after replacing a database that is already loaded. It tries the city database first and uses a country estimate when the source only has country information. The country CSV can also resolve addresses absent from the city database. If the files are missing or unreadable, the map still renders and the traffic tree and totals retain those endpoints. Lookups and rendering are local, with no remote tiles or address requests.
 
 DB-IP estimates can reflect a CDN, VPN, or proxy, and address assignments can change. City pins depict approximate geographic estimates and country pins use representative label positions. Both DB-IP Lite datasets are user-supplied and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which permits redistribution under its attribution and license terms. The **Destinations** popover credits **IP Geolocation by DB-IP**. [DB-IP licensing and downloads](https://db-ip.com/db/lite.php).
 
@@ -378,7 +380,7 @@ Look for the `curl` row with remote endpoint `127.0.0.1:18080`. Its received byt
 
 The Linux build uses the system SQLite library. Install its development package and `pkg-config` before building. Recording is opt-in. Run `cargo run --locked -- record` and press Ctrl+C to stop. Both live modes continue to work without opening a history database.
 
-The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. Traffic Monitor creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. By default, the database keeps all history and can grow as recording continues.
+The default database is `$XDG_STATE_HOME/traffic-monitor/usage.sqlite3` when `XDG_STATE_HOME` is absolute, or `$HOME/.local/state/traffic-monitor/usage.sqlite3` otherwise. The CLI record and history commands accept `--db PATH` to use a different database. ClearWire creates new database files with owner-only permissions and allows one recorder per database. History can read committed samples during recording or after exit. Keep the database and its SQLite journal files outside the repository. By default, the database keeps all history and can grow as recording continues.
 
 ### History storage and retention
 

@@ -14,6 +14,7 @@ import { exactBytes, sumBytes, usageBytes } from './trafficBytes.js';
 const SERVICE = 'io.traffic_monitor.Panel';
 const PATH = '/io/traffic_monitor/Panel';
 const HOST = 'io.traffic_monitor.PanelHost';
+let sessionInitialized = false;
 const buckets = 60;
 const seconds = 5;
 const vertical = Number.parseInt(PACKAGE_VERSION, 10) >= 48
@@ -41,6 +42,9 @@ export default class ClearWirePanel extends Extension {
         this._lifetime = new Gio.Cancellable();
         this._button = new PanelMenu.Button(0.5, 'ClearWire traffic');
         this._button.hide();
+        this._preferences = Gio.File.new_for_path(GLib.build_filenamev([
+            GLib.get_user_runtime_dir(), 'clearwire-panel-visibility',
+        ]));
         this._rate = label('—');
         this._button.add_child(this._rate);
 
@@ -89,20 +93,109 @@ export default class ClearWirePanel extends Extension {
             if (open) this._refresh();
         });
         Main.panel.addToStatusArea(this.uuid, this._button);
+        this._hideIndicator();
+        this._preferenceMonitor = this._preferences.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._preferenceMonitor.connect('changed', () => {
+            if (!this._panelEnabled()) this._hideIndicator();
+            else this._refresh();
+        });
         this._owner = Gio.bus_own_name_on_connection(Gio.DBus.session, HOST,
             Gio.BusNameOwnerFlags.DO_NOT_QUEUE, null, null);
+        let initial = true;
+        this._serviceMissing = false;
+        this._loginReady = sessionInitialized;
         this._watch = Gio.bus_watch_name_on_connection(Gio.DBus.session, SERVICE,
             Gio.BusNameWatcherFlags.NONE, () => {
+                initial = false;
+                this._serviceMissing = false;
                 this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
                     this._refresh();
                     return GLib.SOURCE_CONTINUE;
                 });
                 this._refresh();
             }, () => {
+                if (initial) {
+                    initial = false;
+                    this._serviceMissing = true;
+                    if (this._loginReady) this._startPanel();
+                }
                 this._stopTimer();
-                this._button?.menu.close();
-                this._button?.hide();
+                this._hideIndicator();
             });
+        if (!sessionInitialized) this._initializeSession();
+    }
+
+    _initializeSession() {
+        const lifetime = this._lifetime;
+        const save = value => this._preferences.replace_contents(new TextEncoder().encode(value),
+            null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+        try {
+            // Reset even when another login kept the user runtime directory alive.
+            save('pending');
+            const process = Gio.Subprocess.new(['/usr/bin/systemctl', '--user', 'show',
+                '--property=LoadState,FragmentPath,UnitFileState', 'traffic-monitor.service'],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            process.communicate_utf8_async(null, lifetime, (child, result) => {
+                if (lifetime.is_cancelled()) return;
+                let enabled = false;
+                try {
+                    const [, output] = child.communicate_utf8_finish(result);
+                    const properties = Object.fromEntries(output.trim().split('\n')
+                        .filter(line => line.includes('=')).map(line => line.split('=', 2)));
+                    const packaged = properties.LoadState === 'loaded' &&
+                        ['/usr/lib/systemd/user/traffic-monitor.service',
+                            '/lib/systemd/user/traffic-monitor.service'].includes(properties.FragmentPath);
+                    enabled = child.get_successful() && packaged && properties.UnitFileState === 'enabled';
+                    // A second login can reuse an already-running user manager.
+                    // Reconcile only the packaged unit, using the same service as Settings.
+                    if (child.get_successful() && packaged &&
+                        ['enabled', 'disabled'].includes(properties.UnitFileState)) {
+                        Gio.Subprocess.new(['/usr/bin/systemctl', '--user', '--no-ask-password',
+                            enabled ? 'start' : 'stop', 'traffic-monitor.service'], Gio.SubprocessFlags.NONE);
+                    }
+                } catch (error) {
+                    console.error('Could not read ClearWire login startup', error);
+                }
+                try {
+                    const [, contents] = this._preferences.load_contents(null);
+                    if (new TextDecoder().decode(contents) === 'pending') save(enabled ? 'on' : 'off');
+                    sessionInitialized = true;
+                    this._loginReady = true;
+                    if (this._serviceMissing) this._startPanel();
+                    else this._refresh();
+                } catch (error) {
+                    console.error('Could not set ClearWire panel visibility', error);
+                }
+            });
+        } catch (error) {
+            console.error('Could not initialize ClearWire panel visibility', error);
+        }
+    }
+
+    _hideIndicator() {
+        this._button.container.hide();
+        this._button.hide();
+        this._button.menu.close();
+    }
+
+    _panelEnabled() {
+        try {
+            const [, contents] = this._preferences.load_contents(null);
+            return new TextDecoder().decode(contents).split(/\r?\n/, 1)[0] === 'on';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    _startPanel() {
+        if (!this._panelEnabled()) return;
+        const executable = GLib.find_program_in_path('traffic-monitor-desktop');
+        if (!executable) return;
+        try {
+            Gio.Subprocess.new([executable, '--panel-only'], Gio.SubprocessFlags.NONE);
+        } catch (error) {
+            console.error('Could not start the ClearWire panel', error);
+        }
     }
 
     _stopTimer() {
@@ -114,6 +207,7 @@ export default class ClearWirePanel extends Extension {
         this._lifetime.cancel();
         this._lifetime = null;
         this._stopTimer();
+        this._preferenceMonitor.cancel();
         Gio.bus_unwatch_name(this._watch);
         Gio.bus_unown_name(this._owner);
         this._button.destroy();
@@ -124,14 +218,23 @@ export default class ClearWirePanel extends Extension {
 
     async _refresh() {
         const lifetime = this._lifetime;
-        if (!lifetime || this._pending) return;
+        if (!lifetime) return;
+        if (!this._panelEnabled()) {
+            this._hideIndicator();
+            return;
+        }
+        if (this._pending) return;
         this._pending = lifetime;
         try {
             const [enabled, rate, scale, anchor, appearance, iface] = await call('GetState', null, lifetime);
             if (lifetime.is_cancelled()) return;
-            this._button.visible = enabled;
+            if (!enabled || !this._panelEnabled()) {
+                this._hideIndicator();
+                return;
+            }
             this._rate.text = rate;
-            if (!enabled) this._button.menu.close();
+            this._button.show();
+            this._button.container.show();
             if (appearance === 'light') this._button.menu.actor.add_style_class_name('clearwire-light');
             else this._button.menu.actor.remove_style_class_name('clearwire-light');
             if (appearance === 'dark') this._button.menu.actor.add_style_class_name('clearwire-dark');
