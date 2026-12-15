@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3da639?style=flat" alt="MIT license" /></a>
 </p>
 <p align="center">A Linux network monitor for seeing which apps are online, where they connect, and how much data they send and receive.</p>
-<p align="center"><a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#see-your-first-recording">First recording</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+<p align="center"><strong><a href="https://github.com/MovinVinusandha/ClearWire/releases/tag/v0.1.0-alpha">Download the Fedora alpha</a></strong> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#see-your-first-recording">First recording</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
 ![ClearWire live upload and download speeds, app list, and traffic summary](docs/images/live-speed.png)
 
