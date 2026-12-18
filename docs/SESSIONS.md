@@ -827,3 +827,145 @@ Verified the renamed RPM byte for byte against the previous attachment, checked 
 ## 2026-12-15 · Use alpha in the release name and downloads
 
 Renamed the draft to ClearWire 0.1.0 alpha and set its proposed tag to `v0.1.0-alpha`. Renamed the RPM attachment, regenerated the checksum to reference the new filename, and updated the install commands. Verified both GitHub digests against the local files and confirmed the release remains a draft prerelease at 4465e0f. The candidate RPM bytes are unchanged. The real Fedora GNOME login check still applies to this candidate.
+
+## 2026-12-15 · Measure the TCP polling attribution gap
+
+Started `codex/diagnose-app-attribution` from upstream `main` at `c8cf8b5`, the PR #6 merge that added the Fedora alpha link to the README. Its tree matches the measured checkout at `feb6e7c`. GitHub published `v0.1.0-alpha` as a prerelease, and the tag resolves to `4465e0f`. Both GNOME login cases passed on local preview 6. The public RPM passed checksum and automated checks. A real GNOME login with that exact RPM remains unverified.
+
+Ran the normal TCP polling recorder with a fresh temporary database per trial in an isolated Linux network namespace. Curl downloaded an 8,388,608 B response body from a synthetic loopback HTTP server in each trial. All three fast transfers finished in 18–26 ms. History contained no application rows, so 0 B went to curl and 0 B went to Unattributed. The recorded loopback receive totals were 8,399,322 B, 8,399,374 B, and 8,399,010 B. In three controls, the server kept the socket open across polls before and after sending the bulk of the body. Each control recorded 8,388,670 B received for curl, including 62 B of response headers, and 0 B for Unattributed. The server's sent bytes matched curl's received bytes. Recorded loopback receive totals were 8,400,934 B, 8,401,194 B, and 8,400,570 B. In each trial the CLI interface totals agreed with the raw loopback deltas. Loopback counts each packet in both interface directions, including headers and ACKs.
+
+The largest reproduced gap was the entire response. Polling needs two observations of the same socket to produce a delta. A transfer can complete between polls without producing a delta. Unattributed contains measured deltas whose owner lookup failed.
+
+Passed `cargo fmt --check`, locked offline Clippy across all targets with warnings denied, all 18 locked offline tests, and a locked offline build. The enhanced helper build failed because libbpf development headers were unavailable, and the host denied privilege elevation with `no new privileges`. The live enhanced comparison, physical-interface coverage, and VPN coverage remain pending. Next, repeat the same fast and held-open trials with the helper attached to a dedicated cgroup on a supported host. Verify enhanced coverage throughout the run and check for dropped events or a fallback before comparing curl, Unattributed, and interface totals.
+
+## 2026-12-15 · Reproduce the gap on the current attribution branch
+
+Rebuilt `c8cf8b5` and ran the default recorder in isolated loopback with a fresh database per trial. In three 5–9 ms curl downloads of an 8,388,608 B body, application history had no rows. Curl and Unattributed each received 0 B, while the recorded loopback RX ranged from 8,400,518 to 8,401,194 B and matched the raw interface deltas. In three staged controls, the server waited 1.5 seconds after accept, sent the headers and all but the final body byte, then waited another 1.5 seconds before sending that byte. History assigned curl 8,388,670 B received per trial, covering the sampled body bytes and headers. Unattributed received 0 B. Recorded loopback RX ranged from 8,399,322 to 8,400,934 B and matched the raw deltas.
+
+In three additional trials, the server waited 1.5 seconds before sending the complete response and then kept its side open. Curl closed promptly on receiving the complete body. The recorder captured the server's 8,388,671 B sent and still assigned 0 B received to curl and Unattributed. The client needs to remain observable through a poll after the bytes arrive. A first observation establishes the baseline, and an absent socket cannot produce a closing delta. Ownership lookup applies to measured deltas, so it cannot recover these missing bytes.
+
+Passed Rust formatting, locked Clippy with warnings denied, all 18 locked tests, a locked CLI build, and `git diff --check`. This run covered the source-built default TCP recorder on loopback. The exact public RPM login, live enhanced collection, physical interfaces, and VPNs remain unverified. Next, run the fast and staged cases with enhanced collection in a dedicated cgroup and confirm coverage and event-loss status before comparing totals.
+
+## 2026-12-15 · Milestone 2 default controls and enhanced collector preflight
+
+Rebuilt `c8cf8b5` and repeated the 8,388,608 B curl downloads with the default CLI recorder in an isolated loopback namespace, using a fresh temporary database each time. The recorder reported TCP polling and each live coverage row had flow events disabled. All three fast transfers completed in 2.1–2.4 ms with no app rows. Curl and Unattributed therefore each had 0 B received. Recorded loopback RX was 8,399,582 B, 8,400,050 B, and 8,400,466 B. In three staged controls, the server waited 1.5 seconds after the request before sending all but the final body byte, then waited another 1.5 seconds before sending that byte. Curl received 8,388,670 B in history each time, including 62 B of headers. The server's recorded sent bytes matched and Unattributed remained at 0 B. Recorded loopback RX was 8,400,258 B, 8,400,986 B, and 8,399,530 B. Recorded loopback RX and TX matched their raw counter deltas in all six trials.
+
+The available Fedora 45 host exposed kernel BTF and cgroup v2, but the helper build stopped at missing `bpf/bpf_core_read.h`. The host-side permission check showed no effective capabilities and `NoNewPrivs: 1`. Sudo rejected elevation even outside the network sandbox. No ready environment matching the documented Ubuntu 24.04 amd64 / Linux 6.8 baseline was available. Enhanced coverage, ring and batch event loss, fallback status during enhanced trials, and enhanced byte totals remain unmeasured. Physical interface and VPN coverage remain pending.
+
+Passed Rust formatting, locked offline Clippy across all targets with warnings denied, all 18 locked offline tests, a locked offline CLI build, and `git diff --check`. Next, on the documented Ubuntu baseline with libbpf development headers and authorized BPF attachment, start the helper in a dedicated cgroup before creating the fixture sockets. Repeat the six trials, verify active enhanced coverage through the final flush, inspect helper and recorder stderr for losses or fallback, and compare curl, Unattributed, and raw loopback deltas with the default controls above.
+
+## 2026-12-15 · Complete the enhanced collector comparison in Codespaces
+
+Connected to a ClearWire Codespace running Ubuntu 24.04.5 x86_64 and Linux 6.8.0-1070-azure. Installed libbpf and SQLite development dependencies and built the helper and BPF object from `c8cf8b5`. Ubuntu's default Cargo 1.75 could not read the version 4 lockfile, so both modes ran the same locally built, locked `c8cf8b5` CLI copied to a temporary directory. Ran all trials in a fresh network namespace with loopback only, a dedicated cgroup v2 subtree, and a fresh temporary database and helper per enhanced trial. Fixture sockets were opened after the recorder reported coverage. The temporary files and cgroup were cleaned up.
+
+| Mode | 8 MiB transfers | Curl received per trial | Unattributed received | Raw loopback RX per trial |
+| --- | --- | ---: | ---: | --- |
+| Enhanced | Three fast, 8.8–13.8 ms | 8,388,671 B | 0 B | 8,399,893 / 8,400,465 / 8,401,245 B |
+| Enhanced | Three held-open, 3.007–3.018 s | 8,388,671 B | 0 B | 8,400,517 / 8,399,917 / 8,401,193 B |
+| Default | Three fast, 5.8–9.6 ms | 0 B | 0 B | 8,399,789 / 8,399,321 / 8,400,881 B |
+| Default | Three held-open, 3.004–3.006 s | 8,388,670 B | 0 B | 8,400,361 / 8,400,673 / 8,400,933 B |
+
+The server sent an 8,388,608 B body plus 63 B of response headers. In held-open cases it paused 1.5 seconds before sending all but the final body byte and again before sending that last byte. Enhanced collection accounted for the full response in all six trials and attributed the 78 B request to curl's sent direction. Default polling produced no app rows in the fast trials and omitted the final body byte in the held-open trials. The recorded loopback RX and TX totals matched the respective raw counter deltas in all 12 trials.
+
+Enhanced coverage was confirmed from startup, polled during each transfer, and checked after the final flush. The helper and recorder exited successfully. Neither stderr log reported ring or batch loss, and the recorder never reported fallback. Local Rust formatting, locked offline Clippy with warnings denied, all 18 locked offline tests, the locked CLI build, and `git diff --check` passed.
+
+This completes the live synthetic loopback comparison. Physical interfaces, VPNs, and the exact public RPM login remain outside this measurement. Next, use the fast loopback transfer as the milestone 3 regression case for the default recorder and repeat the held-open controls to check for undercounting or double counting.
+
+## 2026-12-18 · Complete milestone 1 Fedora alpha acceptance
+
+**Milestone 1 complete.** Installed the exact public `v0.1.0-alpha` Fedora 45 x86_64 RPM for commit `4465e0f` in a fresh Fedora 45 Workstation live guest. The downloaded RPM matched SHA-256 `6873a60f618a193ee3836fd5aec9cedf733607a90d898ef06e91e7eb4398e93e`. DNF installed the unsigned package using dependencies already present in the live image. DNF warned that it skipped OpenPGP verification and reported systemd trigger warnings. Installed files passed `rpm -V`. In the earlier isolated recording smoke test, the packaged recorder attributed 8,388,670 received bytes to curl during a held-open synthetic loopback transfer and SQLite passed its integrity check.
+
+- **Startup enabled.** In GNOME 51 Wayland session 3, the packaged recorder was active with PID 3901. GNOME loaded the packaged ClearWire Panel extension and launched the desktop in panel-only mode. The top bar showed live transfer rates before the ClearWire window was opened.
+- **Startup disabled.** In GNOME 51 Wayland session 5, with a new user manager and the packaged extension still enabled, the recorder stayed inactive with `MainPID=0`. The indicator stayed hidden and no ClearWire process started before opening the app.
+
+In the first guest, the recorder started and GNOME launched the panel-only process, but the indicator remained hidden during the observation window while guest desktop services timed out. On retry with 3,600 MiB of RAM and four vCPUs, the panel initially lacked its D-Bus object, then reported enabled and displayed rates without opening ClearWire. Both cases passed in separate real GDM logins on the retry. The test used the Fedora live image and covered startup with a fresh user manager. The host package, host desktop session, and published release were untouched.
+
+Next, use the fast loopback transfer from the completed collector comparison as the milestone 3 regression fixture.
+
+## 2026-12-18 · Add the milestone 3 TCP polling regression fixture
+
+Confirmed the Fedora alpha acceptance and enhanced comparison above. Added `scripts/tcp-polling-fixture.py` to run the 8 MiB curl case and a held-open control through the normal default recorder with fresh temporary databases. The fixture requires an isolated loopback namespace and checks the recorded interface deltas against namespace-local raw counters. Run after a locked CLI build:
+
+```sh
+unshare -Urn sh -c 'ip link set lo up && python3 scripts/tcp-polling-fixture.py target/debug/traffic-monitor --expect-fast 0'
+```
+
+The fast trial took 15 ms and recorded 0 B for curl and Unattributed. Loopback RX and TX each recorded 8,400,986 B. The 3.017 s held-open control attributed 8,388,670 B to curl and 0 B to Unattributed. Loopback RX and TX each recorded 8,402,182 B. Both pairs matched the raw counters. Rust formatting, locked offline Clippy with warnings denied, all 18 locked offline tests, the locked offline build, and `git diff --check` passed.
+
+The shipped recorder uses unprivileged live TCP socket snapshots. A connection whose full lifetime falls between snapshots leaves no per-socket bytes or owner to recover. The existing opt-in collector captured that case in the earlier Ubuntu trials and requires privileged attachment. The next implementation decision is whether to add an opt-in managed deployment of that collector or pursue a different event source for the default service. After choosing a source, use the fixture to verify the full 8,388,671 B in both cases and extend accounting checks to a physical interface and a VPN.
+
+## 2026-12-18 · Add the opt-in enhanced systemd recorder
+
+Added the source-installed `traffic-monitor-enhanced@.service` for the supported Ubuntu baseline. It is enabled per numeric UID and follows that user's systemd manager. Its launcher starts the eBPF helper against the user's cgroup v2 slice and drops to that user before starting the SQLite recorder. The guide covers installation, coverage logs, polling fallback, and restoring the packaged user service.
+
+In the Ubuntu 24.04 Codespace, built the helper and BPF object and ran the launcher with a dedicated cgroup, an isolated loopback namespace, and fresh databases. The 0.287 s fast transfer and 3.028 s held-open transfer each attributed the full 8,388,671 B response including headers to curl, with 0 B under Unattributed. Raw loopback RX and TX matched the recorded totals at 8,399,269 B for the fast case and 8,399,789 B for the held-open case. Enhanced coverage was active before traffic and after the final sample. Neither run reported dropped events. The local polling controls recorded 0 B and 8,388,670 B for curl, respectively, with matching interface counters.
+
+Passed Rust formatting, locked offline Clippy with warnings denied, all 18 locked offline tests, Bash syntax, `git diff --check`, static systemd unit verification with the launcher path staged locally, and enable/disable link checks under a temporary systemd root. The Codespace uses docker-init, so the live tests exercised the service launcher directly. Starting and stopping the unit across an actual systemd user-manager login and measuring physical-interface and VPN coverage remain pending.
+
+Repeated both enhanced tests with `NoNewPrivileges` applied to the launcher, matching the unit. The 25 ms and 3.018 s transfers each recorded 8,388,671 B for curl and 0 B for Unattributed. Recorded and raw loopback RX/TX matched at 8,399,477 B and 8,399,581 B, respectively. The fixture confirmed enhanced coverage with no fallback during capture and no reported losses.
+
+## 2026-12-18 · Verify enhanced recording through login and WireGuard
+
+Booted a checksum-verified Ubuntu 24.04.5 x86_64 cloud guest with Linux 6.8.0-155-generic and systemd as PID 1. Installed the opt-in unit and enabled it for a dedicated non-lingering test user. The unit was initially inactive. In two real SSH/PAM logins, logind showed an active session and the unit automatically started a new enhanced recorder as that user. Each logout stopped the user's systemd manager and the unit. The unit reported inactive, MainPID 0, and a successful result after each logout. The journal reported the flow pipe disconnect and polling fallback during each stop. The recorder then exited cleanly. There was no fallback or reported event loss during the transfers.
+
+Served an 8,388,608 B body with 63 B of headers from a dedicated peer network namespace. Curl used the direct virtual Ethernet path for the control, then a kernel WireGuard tunnel over that virtual Ethernet pair. Verified the selected route for each transfer. All four runs recorded 8,388,671 B received and 83 B sent for curl and 0 B for Unattributed. The initial direct control attributed the full response but had a 70 B interface difference in each direction. The passing rerun isolated IPv4 on the fixture interfaces and waited for the raw counters to settle before each baseline. Recorded interface deltas then matched the raw counters in every run.
+
+| Path and case | Duration | Tunnel RX / TX (B) | Underlay RX / TX (B) |
+| --- | ---: | ---: | ---: |
+| Direct virtual Ethernet, fast | 17 ms | 0 / 0 | 8,399,437 / 4,777 |
+| Direct virtual Ethernet, held open | 3.020 s | 0 / 0 | 8,400,295 / 4,579 |
+| WireGuard, fast | 38 ms | 8,904,332 / 94,212 | 9,162,128 / 135,372 |
+| WireGuard, held open | 3.040 s | 8,904,536 / 118,544 | 9,162,416 / 170,372 |
+
+Rust formatting, locked offline Clippy with warnings denied, all 18 locked offline tests, live systemd unit verification, and `git diff --check` passed. The physical-interface runs remain pending. The workstation exposes hardware Wi-Fi but denies privilege elevation with `NoNewPrivs`, and the available Ubuntu environments expose virtual interfaces. The next verification requires an authorized eBPF host with a physical NIC and a reachable peer for the synthetic transfers.
+
+## 2026-12-18 · Preflight the physical-interface run
+
+Confirmed the workstation's active Wi-Fi interface is backed by a PCI device, kernel BTF is readable, and the existing test helper resolves its runtime libraries on Fedora. The terminal still inherits `NoNewPrivileges`, including in the host-side check, so `sudo -n true` fails before any attempt to load eBPF. The VM and Codespace checks used virtual interfaces. No physical transfer was measured.
+
+The next check can use this workstation and an isolated fixture on a reachable LAN peer. Run the helper through an authorized one-time privileged invocation against a dedicated test cgroup and keep the recorder and curl unprivileged. Confirm the peer's route selects the hardware adapter, then check enhanced coverage, per-app bytes, losses, and raw and recorded adapter deltas in both 8 MiB cases. Compare background interface traffic separately. `git diff --check` passed.
+
+## 2026-12-18 · Preflight a private Codespace peer over hardware Wi-Fi
+
+Started the synthetic peer on a private forwarded Codespaces port. Fedora curl reached its HTTPS gateway directly with proxying disabled and the kernel route selected the physical Wi-Fi interface. Verified the private port listing and both 8,388,608 B response bodies. The immediate-response case took 24.762 s and the held-open case took 33.704 s. These are physical-path controls. The observed WAN throughput cannot reproduce the sub-second transfer from the loopback and VPN tests.
+
+Prepared a terminal runner that supplies the GitHub authentication header to curl through stdin and uses the dedicated test cgroup and temporary databases. Shell and Python syntax checks and `git diff --check` passed. The preflight had no active test eBPF helper. The next step is the workstation's one-time sudo launch to measure curl attribution and compare hardware interface counters for the two HTTPS transfers.
+
+## 2026-12-18 · Verify enhanced curl attribution on physical Wi-Fi
+
+The user ran both HTTPS trials through the private Codespace gateway from the Fedora workstation. The saved output reports the physical `wlo1` interface, enhanced TCP and UDP coverage throughout each capture, clean process exits, and no reported loss or fallback. Both curl downloads delivered the full 8,388,608 B response body. Unattributed remained at 0 B in both directions. Curl's TCP counts include HTTPS traffic beyond the HTTP body.
+
+| Case | Duration | Curl RX / TX (B) | Raw interface RX / TX (B) | Recorded interface RX / TX (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate response | 15.545 s | 8,406,818 / 2,436 | 8,869,297 / 440,295 | 8,864,110 / 388,488 |
+| Held open | 11.155 s | 8,406,433 / 2,436 | 8,957,434 / 307,897 | 8,973,480 / 308,939 |
+
+Physical-path curl attribution passed. Exact raw-to-recorded interface reconciliation remains open because the fixture reads the live adapter counters and SQLite totals in different sampling windows. The next check is to align those windows on a quiet physical link. Both WAN transfers lasted longer than the one-second polling interval. A sub-second physical transfer still needs a faster peer. Verified that the two saved outputs agree and ran `git diff --check`.
+
+## 2026-12-18 · Align the physical adapter verification windows
+
+Built a temporary recorder for the physical fixtures. It saves the selected adapter's raw counters from the same `/proc/net/dev` read that feeds each production interface sample. The fixture compares the first and last raw values against all recorded deltas in each fresh database after a clean stop. It rejects counter resets and reports whether the transfer took less than one second. No project collector code was changed.
+
+The loopback smoke test captured three samples and matched 1,061,032 B in both directions between the raw delta and SQLite. Locked offline build, Bash and Python syntax checks, formatting, and `git diff --check` passed. Confirmed the Codespace peer still served the full 8 MiB through its private setup. The physical rerun requires the user's terminal for the existing privileged attachment.
+
+The Wi-Fi link reported a 65 Mbit/s receive rate when inspected. An 8 MiB body alone requires more than 67.1 Mbit/s of payload throughput to complete in under one second. The Codespace WAN runs took over 11 seconds. A faster LAN peer and a Wi-Fi link that sustains enough payload throughput are needed for the sub-second physical case.
+
+## 2026-12-18 · Confirm aligned raw and recorded Wi-Fi totals
+
+Reviewed the workstation's aligned Codespace log. The physical `wlo1` interface had 16 aligned samples per trial. The immediate-response case recorded 9,264,298 B RX and 441,724 B TX. The held-open case recorded 9,201,049 B RX and 520,637 B TX. Both pairs exactly matched the raw counter deltas. Both transfers delivered 8 MiB of body data with enhanced coverage, no reported loss or fallback, and clean process exits. Durations were 11.883 s and 11.929 s. A faster peer is still required to check a sub-second 8 MiB physical transfer. Checked the saved results and ran `git diff --check`.
+
+## 2026-12-18 · Preflight a public edge peer for the sub-second Wi-Fi case
+
+Used Cloudflare's documented fixed-size measurement endpoint for one direct HTTPS download over physical `wlo1`. Curl received all 8,388,608 B in 8.984 s, with first response at 0.295 s. The workstation was on 2.4 GHz and the adapter advertises a usable 5 GHz channel. The current path did not qualify for the sub-second check.
+
+Prepared a temporary Fedora runner that checks the hardware route, downloads a full 8 MiB without sudo, and proceeds with privileged eBPF attachment only if that preflight takes less than one second. The measured run also checks curl attribution, aligned interface totals, event loss, fallback, and clean exits. Bash and Python syntax checks and `git diff --check` passed. A faster Wi-Fi connection to the public edge is the next check. No new eBPF measurement ran in this preflight.
+
+## 2026-12-19 · Verify sub-second 4 MiB eBPF attribution on physical Wi-Fi
+
+The Samsung hotspot served a 4,194,304 B HTTP body to Fedora over hardware `wlo1`. The preflight took 0.800 s. The enhanced run took 0.804 s by curl and 0.812 s including process overhead. ClearWire attributed 4,194,510 B RX and 90 B TX to curl, with 0 B in either direction under Unattributed. Across five aligned samples, both the raw and recorded Wi-Fi totals were 4,397,320 B RX and 184,014 B TX. Both processes exited cleanly with no reported event loss or fallback. Reviewed the saved output and ran `git diff --check`. The exact sub-second 8 MiB physical case still requires a faster link.
+
+## 2026-12-19 · Close milestone 3 with the 4 MiB physical Wi-Fi result
+
+Milestone 3 is complete with the user's acceptance of the sub-second 4 MiB physical Wi-Fi test. The opt-in eBPF service passed real systemd login and logout cycles. It attributed the full 8 MiB response in the fast and held-open loopback and WireGuard tests. On the Fedora hardware Wi-Fi adapter, the 4 MiB run took 0.804 s by curl with enhanced coverage, exact raw-to-recorded interface totals, and no reported event loss or fallback.
+
+Keep the sub-second 8 MiB physical Wi-Fi case open. The hotspot preflight took 1.495 s when serving from memory and 1.576 s with Wi-Fi power saving disabled. Both runs stopped before eBPF attachment. The user has no faster Wi-Fi network available. When a faster path becomes available, rerun the full 8 MiB fixture and verify the same timing, attribution, coverage, and aligned counter criteria. Reviewed the saved results and ran `git diff --check`.
