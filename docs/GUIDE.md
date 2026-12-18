@@ -473,7 +473,36 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, the BPF ring buffer, and kernel BTF at `/sys/kernel/btf/vmlinux`. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
 
-#### Run enhanced recording as a service
+#### Install the optional Ubuntu package
+
+The standalone `traffic-monitor-enhanced` package targets Ubuntu 24.04 amd64. It includes the helper, enhanced system unit, and a polling user unit for installations without the desktop preview. Installing the package leaves both units disabled. Build it on Ubuntu with a current Rust toolchain:
+
+```sh
+sudo apt install build-essential clang dpkg-dev libbpf-dev libsqlite3-dev pkg-config
+./scripts/build-ubuntu-enhanced.sh
+sudo apt install ./target/ubuntu-enhanced/traffic-monitor-enhanced_0.1.0-1_amd64.deb
+```
+
+If you previously installed the unit manually, disable it and remove its old unit file from `/etc/systemd/system` before using the packaged version. While logged in as the intended recording user, stop and disable any existing polling service before enabling enhanced recording. Use `traffic-monitor.service` if you installed the desktop preview, or `traffic-monitor-polling.service` if you only installed this package.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user disable --now traffic-monitor-polling.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+On a fresh standalone installation the polling unit is already disabled. Look for `Recording coverage: TCP and UDP flow events` in the journal. To switch to polling, stop and disable the enhanced unit first, then enable the polling unit. Both modes use the same database under `~/.local/state/traffic-monitor`. These instructions use the default home-based database path.
+
+```sh
+sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"
+systemctl --user enable --now traffic-monitor-polling.service
+```
+
+If using the desktop preview, substitute its `traffic-monitor.service` in the switching commands. Use one polling unit at a time. For standalone command-line queries, use `/usr/libexec/clearwire-enhanced/traffic-monitor history`. Before removing the package, disable the enhanced instance and the standalone polling unit.
+
+#### Install the service manually from source
 
 On the supported Ubuntu baseline, install the opt-in systemd unit from a trusted checkout. It starts with the selected user's systemd user manager, including when lingering keeps that manager active. The helper attaches to that user's cgroup v2 slice. The recorder drops to that user's UID and groups before opening its normal home-based history database. For a custom `XDG_STATE_HOME`, use the foreground setup below from the same environment as the desktop.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Build a standalone Ubuntu 24.04 amd64 package for the opt-in eBPF recorder and its polling fallback. Both use the same per-user history.
+
 - Add an opt-in systemd service for enhanced TCP and UDP recording on the supported Ubuntu baseline. The eBPF helper can capture TCP transfers that complete between polls.
 
 - On GNOME, Start automatically at login now sets both recorder and panel startup. Show panel indicator applies to the current session.
