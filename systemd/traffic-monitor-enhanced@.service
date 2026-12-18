@@ -1,0 +1,19 @@
+[Unit]
+Description=ClearWire enhanced recorder for UID %i
+After=user@%i.service
+PartOf=user@%i.service
+StartLimitIntervalSec=60s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=/usr/local/libexec/clearwire/record-enhanced %i
+Restart=on-failure
+RestartSec=5s
+# A writer already owns the database (75), or the account or cgroup is unavailable (78).
+RestartPreventExitStatus=75 78
+TimeoutStopSec=15s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=user@%i.service

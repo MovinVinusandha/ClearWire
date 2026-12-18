@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in systemd service for enhanced TCP and UDP recording on the supported Ubuntu baseline. The eBPF helper can capture TCP transfers that complete between polls.
+
 - On GNOME, Start automatically at login now sets both recorder and panel startup. Show panel indicator applies to the current session.
 
 - Settings can start and stop the packaged recorder independently of its login startup preference.

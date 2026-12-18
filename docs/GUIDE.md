@@ -473,6 +473,37 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, the BPF ring buffer, and kernel BTF at `/sys/kernel/btf/vmlinux`. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
 
+#### Run enhanced recording as a service
+
+On the supported Ubuntu baseline, install the opt-in systemd unit from a trusted checkout. It starts with the selected user's systemd user manager, including when lingering keeps that manager active. The helper attaches to that user's cgroup v2 slice. The recorder drops to that user's UID and groups before opening its normal home-based history database. For a custom `XDG_STATE_HOME`, use the foreground setup below from the same environment as the desktop.
+
+Run these commands as the desktop user while logged in. Note the state of the packaged service first so you can restore your original startup preference.
+
+```sh
+sudo apt install clang libbpf-dev libsqlite3-dev pkg-config build-essential
+cargo build --release --locked
+./scripts/build-linux-flow.sh
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/clearwire
+sudo install -o root -g root -m 0755 scripts/record-enhanced \
+    target/release/traffic-monitor target/linux-flow/traffic-monitor-flow \
+    /usr/local/libexec/clearwire/
+sudo install -o root -g root -m 0644 target/linux-flow/collector.bpf.o \
+    /usr/local/libexec/clearwire/
+sudo install -o root -g root -m 0644 systemd/traffic-monitor-enhanced@.service \
+    /etc/systemd/system/
+systemctl --user is-enabled traffic-monitor.service
+systemctl --user disable --now traffic-monitor.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+Look for `Recording coverage: TCP and UDP flow events` in the journal. If the helper fails to attach or disconnects, the recorder logs the error and falls back to TCP polling. Use `sudo systemctl restart "traffic-monitor-enhanced@$(id -u).service"` after resolving the error. The desktop's recording controls manage the packaged polling service. Use systemctl to manage the enhanced unit. Keep the packaged recorder disabled while using the enhanced unit so they do not compete for the same database.
+
+To return to normal recording, run `sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"` and restore your original packaged service preference. Use `systemctl --user start traffic-monitor.service` for this session or `systemctl --user enable --now traffic-monitor.service` for automatic startup. History stays in the same database.
+
+#### Run enhanced recording in the foreground
+
 Build from a trusted checkout. Stop the packaged user service if it owns the default database, then run the helper and recorder in the foreground from your normal account. The example uses the current user's systemd slice, including its session and user services. Choose a narrower cgroup directory to observe fewer processes. Use a CLI built from this revision. For a source build, run `cargo build --release --locked` and use `./target/release/traffic-monitor` in place of `traffic-monitor` below.
 
 ```sh
@@ -485,7 +516,7 @@ sudo -n ./target/linux-flow/traffic-monitor-flow ./target/linux-flow/collector.b
     traffic-monitor record --flow-events
 ```
 
-The CLI reports **TCP and UDP flow events** when the helper is attached. The desktop shows **TCP + UDP (eBPF)** while that recorder owns the database. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
+The CLI reports **TCP and UDP flow events** when the helper is attached. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
 
 #### Enhanced counter semantics
 
