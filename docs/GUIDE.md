@@ -473,6 +473,102 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, the BPF ring buffer, and kernel BTF at `/sys/kernel/btf/vmlinux`. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
 
+For a CI preview, open [Enhanced recorder packages](https://github.com/MovinVinusandha/ClearWire/actions/workflows/enhanced-packages.yml). Select a successful run for the commit you want to test and download the artifact for your distribution. GitHub requires sign-in for workflow artifacts. Extract the ZIP and keep the package and its matching `.sha256` file together. Run `sha256sum --check ./*.sha256` before installing. The Fedora companion requires the desktop RPM. The Ubuntu package can run on its own. Both companions start with enhanced recording disabled.
+
+#### Install the optional Ubuntu package
+
+The standalone `traffic-monitor-enhanced` package targets Ubuntu 24.04 amd64. It includes the helper, enhanced system unit, and a polling user unit for installations without the desktop preview. Installing the package leaves both units disabled. Build it on Ubuntu with a current Rust toolchain:
+
+```sh
+sudo apt install build-essential clang dpkg-dev libbpf-dev libsqlite3-dev pkg-config
+./scripts/build-ubuntu-enhanced.sh
+sudo apt install ./target/ubuntu-enhanced/traffic-monitor-enhanced_0.1.0-1_amd64.deb
+```
+
+If you previously installed the unit manually, disable it and remove its old unit file from `/etc/systemd/system` before using the packaged version. While logged in as the intended recording user, stop and disable any existing polling service before enabling enhanced recording. Use `traffic-monitor.service` if you installed the desktop preview, or `traffic-monitor-polling.service` if you only installed this package.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user disable --now traffic-monitor-polling.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+On a fresh standalone installation the polling unit is already disabled. Look for `Recording coverage: TCP and UDP flow events` in the journal. To switch to polling, stop and disable the enhanced unit first, then enable the polling unit. Both modes use the same database under `~/.local/state/traffic-monitor`. These instructions use the default home-based database path.
+
+```sh
+sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"
+systemctl --user enable --now traffic-monitor-polling.service
+```
+
+If using the desktop preview, substitute its `traffic-monitor.service` in the switching commands. Use one polling unit at a time. In GNOME, use **Settings → Panel indicator → Show panel indicator** to display live traffic while enhanced recording is active. Automatic panel visibility at login follows the desktop polling service's login preference. For standalone command-line queries, use `/usr/libexec/clearwire-enhanced/traffic-monitor history`. Before removing the package, disable the enhanced instance and the standalone polling unit.
+
+#### Install the service manually from source
+
+On the supported Ubuntu baseline, install the opt-in systemd unit from a trusted checkout. It starts with the selected user's systemd user manager, including when lingering keeps that manager active. The helper attaches to that user's cgroup v2 slice. The recorder drops to that user's UID and groups before opening its normal home-based history database. For a custom `XDG_STATE_HOME`, use the foreground setup below from the same environment as the desktop.
+
+Run these commands as the desktop user while logged in. Note the state of the packaged service first so you can restore your original startup preference.
+
+```sh
+sudo apt install clang libbpf-dev libsqlite3-dev pkg-config build-essential
+cargo build --release --locked
+./scripts/build-linux-flow.sh
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/clearwire
+sudo install -o root -g root -m 0755 scripts/record-enhanced \
+    target/release/traffic-monitor target/linux-flow/traffic-monitor-flow \
+    /usr/local/libexec/clearwire/
+sudo install -o root -g root -m 0644 target/linux-flow/collector.bpf.o \
+    /usr/local/libexec/clearwire/
+sudo install -o root -g root -m 0644 systemd/traffic-monitor-enhanced@.service \
+    /etc/systemd/system/
+systemctl --user is-enabled traffic-monitor.service
+systemctl --user disable --now traffic-monitor.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+Look for `Recording coverage: TCP and UDP flow events` in the journal. If the helper fails to attach or disconnects, the recorder logs the error and falls back to TCP polling. Use `sudo systemctl restart "traffic-monitor-enhanced@$(id -u).service"` after resolving the error. The desktop's recording controls manage the packaged polling service. Use systemctl to manage the enhanced unit. Keep the packaged recorder disabled while using the enhanced unit so they do not compete for the same database.
+
+To return to normal recording, run `sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"` and restore your original packaged service preference. Use `systemctl --user start traffic-monitor.service` for this session or `systemctl --user enable --now traffic-monitor.service` for automatic startup. History stays in the same database.
+
+#### Install the optional Fedora RPM
+
+The companion `traffic-monitor-enhanced` RPM targets Fedora 45 x86_64 and requires the ClearWire desktop RPM. Build it on Fedora:
+
+```sh
+sudo dnf install cargo clang gcc libbpf-devel pkgconf-pkg-config sqlite-devel \
+    rpm-build systemd-rpm-macros
+./scripts/build-fedora-enhanced.sh
+cd target/fedora-enhanced
+rpm=traffic-monitor-enhanced-0.1.0-0.preview.1.fc45.x86_64.rpm
+sha256sum --check "$rpm.sha256"
+sudo dnf install "./$rpm"
+```
+
+The companion installs a systemd template and leaves it disabled. While logged in as the intended recording user, stop and disable the default recorder before enabling enhanced recording:
+
+```sh
+systemctl --user disable --now traffic-monitor.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+Look for `Recording coverage: TCP and UDP flow events`. With ClearWire Panel enabled in GNOME, turn on **Settings → Panel indicator → Show panel indicator** to see live rates in the current session. Automatic panel visibility at login follows the polling service preference. Both recorders use the default history database under `~/.local/state/traffic-monitor`.
+
+To switch back, disable enhanced recording first, then restore your normal polling preference:
+
+```sh
+sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"
+systemctl --user enable --now traffic-monitor.service
+```
+
+Use `systemctl --user start traffic-monitor.service` instead if you only want polling for the current login. Disable the enhanced instance before removing the companion.
+
+#### Run enhanced recording in the foreground
+
 Build from a trusted checkout. Stop the packaged user service if it owns the default database, then run the helper and recorder in the foreground from your normal account. The example uses the current user's systemd slice, including its session and user services. Choose a narrower cgroup directory to observe fewer processes. Use a CLI built from this revision. For a source build, run `cargo build --release --locked` and use `./target/release/traffic-monitor` in place of `traffic-monitor` below.
 
 ```sh
@@ -485,7 +581,7 @@ sudo -n ./target/linux-flow/traffic-monitor-flow ./target/linux-flow/collector.b
     traffic-monitor record --flow-events
 ```
 
-The CLI reports **TCP and UDP flow events** when the helper is attached. The desktop shows **TCP + UDP (eBPF)** while that recorder owns the database. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
+The CLI reports **TCP and UDP flow events** when the helper is attached. If attachment fails, the pipe is unavailable, or the helper disconnects, the recorder logs the reason and falls back to **sampled TCP**. On fallback, the next TCP poll establishes a fresh baseline to avoid counting earlier bytes again. Run a new helper for each recorder session. The helper detaches with the pipe closed. The installed user service always uses ordinary TCP polling.
 
 #### Enhanced counter semantics
 

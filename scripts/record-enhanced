@@ -1,0 +1,25 @@
+#!/bin/bash
+# Installed alongside the CLI, flow helper, and BPF object in a root-owned directory.
+set -u
+
+uid=${1:-}
+if [[ ! $uid =~ ^[1-9][0-9]*$ ]] || [[ $(id -u -- "$uid") != "$uid" ]]; then
+    echo "ClearWire enhanced recording requires a valid non-root numeric UID." >&2
+    exit 78
+fi
+gid=$(id -g -- "$uid") || exit 78
+cgroup=${2:-/sys/fs/cgroup/user.slice/user-$uid.slice}
+if [[ ! -f "$cgroup/cgroup.procs" ]]; then
+    echo "ClearWire enhanced recording cgroup is unavailable: $cgroup" >&2
+    exit 78
+fi
+directory=${BASH_SOURCE[0]%/*}
+
+"$directory/traffic-monitor-flow" "$directory/collector.bpf.o" "$cgroup" |
+    /usr/bin/setpriv --reuid "$uid" --regid "$gid" --init-groups --reset-env \
+        "$directory/traffic-monitor" record --flow-events "${@:3}"
+status=("${PIPESTATUS[@]}")
+if (( status[1] != 0 )); then
+    exit "${status[1]}"
+fi
+exit "${status[0]}"
