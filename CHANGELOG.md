@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.1-alpha.1 · 2026-12-19
+
+- Attach Fedora 45 x86_64 and Ubuntu 24.04 amd64 desktop installers automatically when publishing a GitHub release.
+
 - Build a Fedora companion RPM for the opt-in eBPF recorder. It uses the same per-user history as the default ClearWire recorder.
 
 - Build a standalone Ubuntu 24.04 amd64 package for the opt-in eBPF recorder and its polling fallback. Both use the same per-user history.

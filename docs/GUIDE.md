@@ -7,7 +7,7 @@ A Linux-first network monitor in early development. The Rust CLI shows live inte
 The desktop `.deb` targets **Ubuntu 24.04 LTS (amd64)** with a graphical login session. Download it from [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) and install it from the download directory. APT resolves the GTK 3, WebKitGTK 4.1, SQLite, and other runtime dependencies.
 
 ```sh
-sudo apt install ./clearwire-0.1.1-alpha-ubuntu24.04-amd64.deb
+sudo apt install ./clearwire-0.1.1-alpha.1-ubuntu24.04-amd64.deb
 ```
 
 Open **ClearWire** from the application menu or run `traffic-monitor-desktop`. Use the separate `traffic-monitor` executable to record and query history.
@@ -122,7 +122,7 @@ The script uses both Cargo lockfiles and the npm lockfile. It builds both execut
 The desktop RPM targets **Fedora 45 x86_64**. Download it from [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) and install it from the download directory.
 
 ```sh
-sudo dnf install ./clearwire-0.1.1-alpha-fedora45-x86_64.rpm
+sudo dnf install ./clearwire-0.1.1-alpha.1-fedora45-x86_64.rpm
 traffic-monitor --help
 ```
 
@@ -133,7 +133,7 @@ The package includes the desktop, recorder CLI, launcher and icon, opt-in user s
 The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for an RPM you downloaded from ClearWire's GitHub release or build:
 
 ```sh
-sudo sh -s -- ./clearwire-0.1.1-alpha-fedora45-x86_64.rpm <<'SH'
+sudo sh -s -- ./clearwire-0.1.1-alpha.1-fedora45-x86_64.rpm <<'SH'
 set -eu
 preview_home=$(mktemp -d)
 trap 'rm -rf "$preview_home"' EXIT
