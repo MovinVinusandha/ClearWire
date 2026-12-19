@@ -32,7 +32,7 @@ jobs:
       - name: Install Fedora dependencies
         if: matrix.platform == 'fedora-45'
         run: |
-          dnf -y install ca-certificates curl git tar gzip gcc clang libbpf-devel \
+          dnf -y install ca-certificates curl git tar gzip cargo gcc clang libbpf-devel \
             pkgconf-pkg-config sqlite-devel rpm-build systemd-rpm-macros cpio binutils
 
       - name: Install Ubuntu dependencies
@@ -47,6 +47,7 @@ jobs:
           persist-credentials: false
 
       - name: Install stable Rust
+        if: matrix.platform == 'ubuntu-24.04'
         run: |
           curl --fail --silent --show-error --location https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
           sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
