@@ -977,3 +977,27 @@ Committed the milestone 3 fixture and accounting results as `90fef8f` and the ma
 Built in a local Ubuntu guest and installed the resulting `traffic-monitor-enhanced_0.1.0-1_amd64.deb` using APT in a separate fresh Ubuntu 24.04.5 guest. The copied artifact and installed input matched SHA-256 `738c1b88c53b16164e0e3a0344077405c1ed996550cefbdf682b3c4a78734acf`. Installed files passed `dpkg -V` and the enhanced unit passed `systemd-analyze verify`. After explicit enablement the unit stayed inactive until a real SSH/PAM login, then started under the test user's UID. Enhanced coverage assigned curl 8,388,671 B including HTTP headers for a 4.696 ms loopback transfer, with no Unattributed row or reported event loss. Logout stopped the unit successfully.
 
 Disabled enhanced recording and enabled the packaged standalone polling unit at the next login. It recorded 8,388,670 B for a held-open loopback control and retained the exact earlier enhanced row in the same database. SQLite integrity checks passed in both modes. Formatting, locked offline Clippy and 18 Rust tests passed, along with shell syntax and `git diff --check`. The build emitted dependency-scanner warnings about package staging and Ubuntu's libc symlink diversion. APT accepted the generated dependencies on the fresh guest. This covers the standalone package and SSH login on Ubuntu. Fedora packaging, desktop-preview coexistence, and the sub-second 8 MiB physical Wi-Fi case remain follow-ups.
+
+## 2026-12-19 · Verify Ubuntu desktop and enhanced package coexistence
+
+Built the current desktop preview from `5254ebd` with the locked Ubuntu builder. APT installed `traffic-monitor 0.1.0-preview.1` alongside `traffic-monitor-enhanced 0.1.0-1` on Ubuntu 24.04. Both passed `dpkg -V`. File ownership confirmed the desktop owns `traffic-monitor.service`, and the optional package owns the enhanced template and standalone polling unit.
+
+After a real SSH/PAM login, enhanced recording attributed 8,388,671 B to curl for a 5.733 ms loopback transfer. The installed desktop running under Xvfb/WebKitWebDriver read that row from the default history path. Its Record now button rejected starting a competing polling recorder while the enhanced service held the database lock. After disabling enhanced recording and starting the desktop package's polling unit, the installed desktop recognized that recorder and read both the preserved enhanced row and 8,388,670 B from a new held-open transfer. SQLite integrity checks passed in both modes.
+
+Root formatting, locked offline Clippy, all 18 root tests, desktop formatting, the locked production desktop build and TypeScript check, and `git diff --check` passed. The initial VM CPU profile lacked Vite's WebAssembly SIMD requirement. The resumed build passed with host CPU features exposed. The graphical checks used Xvfb, so GNOME shell and panel integration were outside this run. The sub-second 8 MiB physical Wi-Fi follow-up remains open.
+
+## 2026-12-19 · Verify the Ubuntu GNOME panel across recorder modes
+
+Tested the installed desktop preview `0.1.0-preview.1` and enhanced package `0.1.0-1` in a real Ubuntu 24.04 GNOME Shell 46 GDM login on Xorg with virtio graphics. The packaged extension owned its PanelHost D-Bus name from the GNOME Shell process. With the desktop polling service disabled, enabled Show panel indicator through the installed ClearWire Settings window. The indicator's automatic login visibility follows the desktop polling service preference.
+
+Ran synthetic 8 MiB HTTP downloads over the guest's virtual Ethernet interface `ens3`. Enhanced recording attributed 8,388,671 B to curl. After disabling enhanced and enabling the desktop polling service, polling observed 6,896,545 B for curl. In both modes, D-Bus returned nonzero live rates and recent traffic, and the actual shell top bar and open ClearWire menu showed rates, a plotted graph, and hour totals. The same panel process survived the recorder switch. The screenshots are in the ignored `target/ubuntu-coexist/gnome/` directory.
+
+Rust formatting, locked offline Clippy, all 18 Rust tests, and `git diff --check` passed. This covers GNOME on Xorg. Ubuntu Wayland and the sub-second 8 MiB physical Wi-Fi follow-up remain open.
+
+## 2026-12-19 · Verify the Ubuntu GNOME panel on Wayland
+
+Reused the Ubuntu 24.04 guest with desktop preview `0.1.0-preview.1` and enhanced package `0.1.0-1`. Confirmed a real GDM login with `Type=wayland`, `org.gnome.Shell@wayland.service`, and the packaged extension owning its PanelHost name. Enabled Show panel indicator through the installed Wayland ClearWire Settings window.
+
+Ran an 8 MiB synthetic HTTP transfer over the guest's virtual Ethernet adapter in each mode. Enhanced collection attributed 8,388,671 B to curl. After switching to the desktop polling service, polling attributed 6,794,849 B. Both modes returned current graph samples over D-Bus. Screenshots of the actual Wayland compositor showed live download rates of 1.1 MB/s during enhanced recording and 677 KB/s after switching to polling. The same ClearWire and GNOME Shell processes retained both panel D-Bus names across the switch. Captures are in `target/ubuntu-coexist/wayland/`.
+
+Rust formatting, locked offline Clippy, all 18 Rust tests, and `git diff --check` passed. This used virtual Ethernet and leaves the sub-second 8 MiB physical Wi-Fi follow-up open.

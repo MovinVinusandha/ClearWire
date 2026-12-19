@@ -500,7 +500,7 @@ sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"
 systemctl --user enable --now traffic-monitor-polling.service
 ```
 
-If using the desktop preview, substitute its `traffic-monitor.service` in the switching commands. Use one polling unit at a time. For standalone command-line queries, use `/usr/libexec/clearwire-enhanced/traffic-monitor history`. Before removing the package, disable the enhanced instance and the standalone polling unit.
+If using the desktop preview, substitute its `traffic-monitor.service` in the switching commands. Use one polling unit at a time. In GNOME, use **Settings → Panel indicator → Show panel indicator** to display live traffic while enhanced recording is active. Automatic panel visibility at login follows the desktop polling service's login preference. For standalone command-line queries, use `/usr/libexec/clearwire-enhanced/traffic-monitor history`. Before removing the package, disable the enhanced instance and the standalone polling unit.
 
 #### Install the service manually from source
 
