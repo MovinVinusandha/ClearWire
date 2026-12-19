@@ -531,6 +531,40 @@ Look for `Recording coverage: TCP and UDP flow events` in the journal. If the he
 
 To return to normal recording, run `sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"` and restore your original packaged service preference. Use `systemctl --user start traffic-monitor.service` for this session or `systemctl --user enable --now traffic-monitor.service` for automatic startup. History stays in the same database.
 
+#### Install the optional Fedora RPM
+
+The companion `traffic-monitor-enhanced` RPM targets Fedora 45 x86_64 and requires the ClearWire desktop RPM. Build it on Fedora:
+
+```sh
+sudo dnf install cargo clang gcc libbpf-devel pkgconf-pkg-config sqlite-devel \
+    rpm-build systemd-rpm-macros
+./scripts/build-fedora-enhanced.sh
+cd target/fedora-enhanced
+rpm=traffic-monitor-enhanced-0.1.0-0.preview.1.fc45.x86_64.rpm
+sha256sum --check "$rpm.sha256"
+sudo dnf install "./$rpm"
+```
+
+The companion installs a systemd template and leaves it disabled. While logged in as the intended recording user, stop and disable the default recorder before enabling enhanced recording:
+
+```sh
+systemctl --user disable --now traffic-monitor.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now "traffic-monitor-enhanced@$(id -u).service"
+sudo journalctl -u "traffic-monitor-enhanced@$(id -u).service" -b
+```
+
+Look for `Recording coverage: TCP and UDP flow events`. With ClearWire Panel enabled in GNOME, turn on **Settings → Panel indicator → Show panel indicator** to see live rates in the current session. Automatic panel visibility at login follows the polling service preference. Both recorders use the default history database under `~/.local/state/traffic-monitor`.
+
+To switch back, disable enhanced recording first, then restore your normal polling preference:
+
+```sh
+sudo systemctl disable --now "traffic-monitor-enhanced@$(id -u).service"
+systemctl --user enable --now traffic-monitor.service
+```
+
+Use `systemctl --user start traffic-monitor.service` instead if you only want polling for the current login. Disable the enhanced instance before removing the companion.
+
 #### Run enhanced recording in the foreground
 
 Build from a trusted checkout. Stop the packaged user service if it owns the default database, then run the helper and recorder in the foreground from your normal account. The example uses the current user's systemd slice, including its session and user services. Choose a narrower cgroup directory to observe fewer processes. Use a CLI built from this revision. For a source build, run `cargo build --release --locked` and use `./target/release/traffic-monitor` in place of `traffic-monitor` below.
