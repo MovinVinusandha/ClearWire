@@ -1,0 +1,166 @@
+name: Linux desktop release packages
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-release.yml'
+      - 'scripts/build-fedora-preview.sh'
+      - 'scripts/build-linux-preview.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Desktop package on ${{ matrix.platform }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: fedora45-x86_64
+            image: quay.io/fedora/fedora:45
+            format: rpm
+          - platform: ubuntu24.04-amd64
+            image: ubuntu:24.04
+            format: deb
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Fedora build dependencies
+        if: matrix.format == 'rpm'
+        run: |
+          dnf -y install ca-certificates curl git tar gzip diffutils gcc gcc-c++ pkgconf-pkg-config \
+            sqlite-devel gtk3-devel webkit2gtk4.1-devel rpm cpio desktop-file-utils
+
+      - name: Install Ubuntu build dependencies
+        if: matrix.format == 'deb'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libsqlite3-dev libgtk-3-dev \
+            libwebkit2gtk-4.1-dev libxdo-dev dpkg-dev desktop-file-utils
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install stable Rust
+        run: |
+          curl --fail --silent --show-error --location https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build and inspect desktop package
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PLATFORM: ${{ matrix.platform }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          source_version=$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')
+          tag=${RELEASE_TAG:-v$source_version-alpha.1}
+          if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-([[:alnum:]]+([.-][[:alnum:]]+)*))?$ ]]; then
+            echo "Use a release tag such as v1.2.3 or v1.2.3-alpha.1." >&2
+            exit 1
+          fi
+          version=${BASH_REMATCH[1]}
+          prerelease=${BASH_REMATCH[3]}
+          test "$version" = "$source_version" || {
+            echo "Update the desktop version to $version before releasing $tag." >&2
+            exit 1
+          }
+          full_version=${tag#v}
+          payload=$(mktemp -d)
+          if [[ "$FORMAT" == rpm ]]; then
+            release=1.fc45
+            if [[ -n "$prerelease" ]]; then
+              release="0.${prerelease//-/.}.fc45"
+            fi
+            ./scripts/build-fedora-preview.sh "$release"
+            package="target/fedora-preview/traffic-monitor-$version-$release.x86_64.rpm"
+            rpm --checksig --nosignature "$package"
+            test "$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$package")" = "traffic-monitor $version x86_64"
+            rpm2cpio "$package" | (cd "$payload" && cpio --quiet -idm)
+          else
+            # Debian revisions sort preview builds before the final package.
+            deb_version="$version-1"
+            if [[ -n "$prerelease" ]]; then
+              deb_version="$version-0.${prerelease//-/.}"
+            fi
+            ./scripts/build-linux-preview.sh "$deb_version"
+            package="target/linux-preview/traffic-monitor_${deb_version}_amd64.deb"
+            test "$(dpkg-deb -f "$package" Package)" = traffic-monitor
+            test "$(dpkg-deb -f "$package" Architecture)" = amd64
+            test "$(dpkg-deb -f "$package" Version)" = "$deb_version"
+            dpkg-deb -x "$package" "$payload"
+          fi
+          test -x "$payload/usr/bin/traffic-monitor"
+          test -x "$payload/usr/bin/traffic-monitor-desktop"
+          desktop-file-validate "$payload/usr/share/applications/Traffic Monitor.desktop"
+          grep -Fx 'ExecStart=/usr/bin/traffic-monitor record' \
+            "$payload/usr/lib/systemd/user/traffic-monitor.service"
+          test -s "$payload/usr/share/gnome-shell/extensions/clearwire-panel@traffic-monitor/extension.js"
+          install -Dm644 "$package" "target/desktop-release/clearwire-$full_version-$PLATFORM.$FORMAT"
+
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: clearwire-desktop-${{ matrix.platform }}
+          path: target/desktop-release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  attach:
+    name: Attach RPM and DEB to the release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: clearwire-desktop-*
+          path: desktop-packages
+          merge-multiple: true
+
+      - name: Attach verified desktop packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=${RELEASE_TAG#v}
+          release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false' <<< "$release"
+          pending=()
+          for name in "clearwire-$version-fedora45-x86_64.rpm" "clearwire-$version-ubuntu24.04-amd64.deb"; do
+            file="desktop-packages/$name"
+            test -s "$file"
+            asset=$(jq -c --arg name "$name" '.assets[] | select(.name == $name)' <<< "$release")
+            if [[ -z "$asset" ]]; then
+              pending+=("$file")
+            else
+              digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+              jq -e --arg digest "sha256:$digest" '.state == "uploaded" and .digest == $digest' <<< "$asset" || {
+                echo "An asset named $name already exists with different content." >&2
+                exit 1
+              }
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$RELEASE_TAG" "${pending[@]}"
+          fi

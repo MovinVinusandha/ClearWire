@@ -4,10 +4,10 @@ A Linux-first network monitor in early development. The Rust CLI shows live inte
 
 ## Install the Ubuntu preview
 
-The local `.deb` preview targets **Ubuntu 24.04 LTS (amd64)** with a graphical login session. Install from the directory containing the review package. APT resolves the GTK 3, WebKitGTK 4.1, SQLite, and other runtime dependencies.
+The desktop `.deb` targets **Ubuntu 24.04 LTS (amd64)** with a graphical login session. Download it from [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) and install it from the download directory. APT resolves the GTK 3, WebKitGTK 4.1, SQLite, and other runtime dependencies.
 
 ```sh
-sudo apt install ./traffic-monitor_0.1.0-preview.1_amd64.deb
+sudo apt install ./clearwire-0.1.1-alpha-ubuntu24.04-amd64.deb
 ```
 
 Open **ClearWire** from the application menu or run `traffic-monitor-desktop`. Use the separate `traffic-monitor` executable to record and query history.
@@ -119,23 +119,21 @@ The script uses both Cargo lockfiles and the npm lockfile. It builds both execut
 
 ## Fedora RPM preview
 
-The downloadable preview targets **Fedora 45 x86_64**. Open [Actions → Fedora Preview RPM](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml), select a successful run for `main`, and download `traffic-monitor-fedora-45-x86_64-<source-commit>` from **Artifacts** at the bottom of the run summary. The summary records the package filename, SHA-256 and source commit. Sign in to GitHub to download the ZIP.
-
-Extract the ZIP into a fresh directory, then verify and install the RPM from that directory.
+The desktop RPM targets **Fedora 45 x86_64**. Download it from [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) and install it from the download directory.
 
 ```sh
-unzip traffic-monitor-fedora-45-x86_64-*.zip -d fedora-preview
-cd fedora-preview
-sha256sum --check traffic-monitor-*.rpm.sha256 && sudo dnf install ./traffic-monitor-*.rpm
+sudo dnf install ./clearwire-0.1.1-alpha-fedora45-x86_64.rpm
 traffic-monitor --help
 ```
 
+Development builds are also available from [Actions → Fedora Preview RPM](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml). Sign in to download a workflow artifact.
+
 The package includes the desktop, recorder CLI, launcher and icon, opt-in user service, and ClearWire Panel (extension version 5, GNOME 45–51).
 
-The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for the local file whose SHA-256 you verified:
+The preview is unsigned. Systems with an RPM policy that requires signatures can reject it even with DNF's GPG check disabled. On the tested laptop, DNF4 installed it with the following temporary digest-verification exception; it does not change the machine's saved RPM policy. Use this only for an RPM you downloaded from ClearWire's GitHub release or build:
 
 ```sh
-sudo sh -s -- ./traffic-monitor-*.rpm <<'SH'
+sudo sh -s -- ./clearwire-0.1.1-alpha-fedora45-x86_64.rpm <<'SH'
 set -eu
 preview_home=$(mktemp -d)
 trap 'rm -rf "$preview_home"' EXIT

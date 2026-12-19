@@ -1017,3 +1017,17 @@ Rust formatting, locked offline Clippy, all 18 Rust tests, shell syntax, and `gi
 Added a GitHub Actions workflow for the Fedora 45 x86_64 companion RPM and Ubuntu 24.04 amd64 DEB. The jobs use the existing package builders, check package identity and payload, verify SHA-256 checksums, and upload each package with its checksum. Documented how to find the CI artifacts and prepare the approved prerelease using the tested install and rollback workflows.
 
 Parsed the workflow YAML and checked the Bash step syntax. Verified the existing tested RPM and DEB checksums, BPF metadata, executables, and unit paths locally. Rust formatting, locked offline Clippy, all 18 Rust tests, package-builder shell syntax, and `git diff --check` passed. Hosted CI, review and merge, and approval of the alpha tag are the next release checks.
+
+## 2026-12-19 · Publish the enhanced recording alpha
+
+PR #7 merged at `5eb4de5`. The Fedora and Ubuntu companion jobs passed after Fedora CI installed Cargo through DNF to satisfy the RPM build dependency. Both companion packages and the Fedora desktop RPM built on the merged commit. Downloaded those three artifacts and verified their SHA-256 files. After approval, pushed annotated tag `v0.1.0-alpha.1` at that commit, compared all six draft upload digests to the local files, and published the GitHub prerelease. The tested package versions were retained.
+
+Milestone 6 is complete. Next, make recorder mode and fallback visible in Settings and verify switching without competing writers. The sub-second 8 MiB physical Wi-Fi case remains open.
+
+Renamed the public prerelease to ClearWire 0.1.1 alpha and gave all three package downloads matching 0.1.1 alpha filenames. Removed the three checksum attachments and the checksum sentence from the release notes. Verified that the public release lists exactly the three renamed packages with their original digests. The existing Git tag and internal package versions identify the original tested build.
+
+## 2026-12-19 · Add the Ubuntu desktop download and prepare automatic release builds
+
+Attached the tested Ubuntu 24.04 amd64 desktop DEB to the public ClearWire 0.1.1 alpha release and confirmed the uploaded digest matched the Ubuntu coexistence and GNOME test build. Updated the release note to identify the enhanced recorder as an optional companion. The public release has no checksum attachments.
+
+Added a Linux desktop release workflow that builds the Fedora and Ubuntu desktop packages from the published release tag, inspects their packaged executables, launcher, unit, and panel, and attaches both installer files to the release after both builds pass. The build jobs have read access and the attachment job has write access. The workflow does not replace an existing asset with different bytes. Updated public installation and maintainer release instructions. Parsed the workflow and checked shell syntax, verified the existing Ubuntu package payload and digest, and passed Rust formatting, locked offline Clippy, all 18 Rust tests, and `git diff --check`. Next, verify hosted builds in the review PR and observe the attachment job on the next approved release.
