@@ -473,6 +473,8 @@ Use `--interface NAME` to query separate interface deltas by name. Each interfac
 
 The optional eBPF helper observes sockets inside a chosen cgroup v2 subtree. The supported baseline is Ubuntu 24.04 amd64 with its standard Linux 6.8 kernel, cgroup BPF, socket local storage, the BPF ring buffer, and kernel BTF at `/sys/kernel/btf/vmlinux`. Build the helper with a Clang that targets BPF and libbpf development headers. The helper needs root privileges to load and attach its programs. The package, desktop, SQLite writer, and normal user service need no added privileges or dependencies.
 
+For a CI preview, open [Enhanced recorder packages](https://github.com/MovinVinusandha/ClearWire/actions/workflows/enhanced-packages.yml). Select a successful run for the commit you want to test and download the artifact for your distribution. GitHub requires sign-in for workflow artifacts. Extract the ZIP and keep the package and its matching `.sha256` file together. Run `sha256sum --check ./*.sha256` before installing. The Fedora companion requires the desktop RPM. The Ubuntu package can run on its own. Both companions start with enhanced recording disabled.
+
 #### Install the optional Ubuntu package
 
 The standalone `traffic-monitor-enhanced` package targets Ubuntu 24.04 amd64. It includes the helper, enhanced system unit, and a polling user unit for installations without the desktop preview. Installing the package leaves both units disabled. Build it on Ubuntu with a current Rust toolchain:

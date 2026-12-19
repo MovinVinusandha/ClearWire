@@ -1,0 +1,112 @@
+name: Enhanced recorder packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: fedora-45
+            image: quay.io/fedora/fedora:45
+            package_dir: target/fedora-enhanced
+          - platform: ubuntu-24.04
+            image: ubuntu:24.04
+            package_dir: target/ubuntu-enhanced
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Fedora dependencies
+        if: matrix.platform == 'fedora-45'
+        run: |
+          dnf -y install ca-certificates curl git tar gzip gcc clang libbpf-devel \
+            pkgconf-pkg-config sqlite-devel rpm-build systemd-rpm-macros cpio binutils
+
+      - name: Install Ubuntu dependencies
+        if: matrix.platform == 'ubuntu-24.04'
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential clang dpkg-dev libbpf-dev libsqlite3-dev pkg-config
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        run: |
+          curl --fail --silent --show-error --location https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Fedora companion RPM
+        if: matrix.platform == 'fedora-45'
+        run: ./scripts/build-fedora-enhanced.sh
+
+      - name: Build Ubuntu enhanced recorder DEB
+        if: matrix.platform == 'ubuntu-24.04'
+        run: ./scripts/build-ubuntu-enhanced.sh
+
+      - name: Inspect package and verify checksum
+        id: package
+        working-directory: ${{ matrix.package_dir }}
+        run: |
+          shopt -s nullglob
+          packages=(traffic-monitor-enhanced*.rpm traffic-monitor-enhanced*.deb)
+          if (( ${#packages[@]} != 1 )); then
+            echo "Expected one enhanced recorder package, found ${#packages[@]}." >&2
+            exit 1
+          fi
+          package=${packages[0]}
+          test -s "$package"
+          payload=$(mktemp -d)
+          if [[ "$package" == *.rpm ]]; then
+            rpm --checksig --nosignature "$package"
+            test "$(rpm -qp --qf '%{NAME} %{ARCH}' "$package")" = 'traffic-monitor-enhanced x86_64'
+            rpm -qpR "$package" | grep -E '^traffic-monitor >= '
+            rpm2cpio "$package" | (cd "$payload" && cpio --quiet -idm)
+          else
+            test "$(dpkg-deb -f "$package" Package)" = traffic-monitor-enhanced
+            test "$(dpkg-deb -f "$package" Architecture)" = amd64
+            dpkg-deb -x "$package" "$payload"
+            grep -Fx 'ExecStart=/usr/libexec/clearwire-enhanced/traffic-monitor record' \
+              "$payload/usr/lib/systemd/user/traffic-monitor-polling.service"
+            sha256sum "$package" > "$package.sha256"
+          fi
+          prefix="$payload/usr/libexec/clearwire-enhanced"
+          test -x "$prefix/traffic-monitor"
+          test -x "$prefix/record-enhanced"
+          test -x "$prefix/traffic-monitor-flow"
+          readelf --wide --section-headers "$prefix/collector.bpf.o" | grep -E '[[:space:]]\.BTF[[:space:]]'
+          unit="$payload/usr/lib/systemd/system/traffic-monitor-enhanced@.service"
+          grep -Fx 'ExecStart=/usr/libexec/clearwire-enhanced/record-enhanced %i' "$unit"
+          grep -Fx 'WantedBy=user@%i.service' "$unit"
+          sha256sum --check "$package.sha256"
+          echo "filename=$package" >> "$GITHUB_OUTPUT"
+          printf '### Enhanced recorder on %s\n\n- Package: `%s`\n- Source: `%s`\n\n```text\n' \
+            "${{ matrix.platform }}" "$package" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          cat "$package.sha256" >> "$GITHUB_STEP_SUMMARY"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload package and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: enhanced-recorder-${{ matrix.platform }}-x86_64-${{ github.sha }}
+          path: |
+            ${{ matrix.package_dir }}/${{ steps.package.outputs.filename }}
+            ${{ matrix.package_dir }}/${{ steps.package.outputs.filename }}.sha256
+          if-no-files-found: error
+          compression-level: 0
