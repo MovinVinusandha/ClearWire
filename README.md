@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3da639?style=flat" alt="MIT license" /></a>
 </p>
 <p align="center">A Linux network monitor for seeing which apps are online, where they connect, and how much data they send and receive.</p>
-<p align="center"><strong><a href="https://github.com/MovinVinusandha/ClearWire/releases/tag/v0.1.0-alpha">Download the Fedora alpha</a></strong> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#see-your-first-recording">First recording</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+<p align="center"><strong><a href="https://github.com/MovinVinusandha/ClearWire/releases">Download ClearWire</a></strong> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#see-your-first-recording">First recording</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
 ![ClearWire live upload and download speeds, app list, and traffic summary](docs/images/live-speed.png)
 
@@ -25,15 +25,12 @@
 
 ## Install
 
-ClearWire’s first **alpha** targets **Fedora 45 on x86_64**. See [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases) for published downloads. Preview builds are also available as ZIP artifacts from successful [Fedora Preview RPM runs on main](https://github.com/MovinVinusandha/ClearWire/actions/workflows/fedora-preview.yml). GitHub requires sign-in for workflow artifacts.
+ClearWire desktop downloads are available for **Fedora 45 x86_64** and **Ubuntu 24.04 amd64** on [GitHub Releases](https://github.com/MovinVinusandha/ClearWire/releases). Choose the desktop package for your distribution.
 
-Put the RPM and its matching `.sha256` file in an empty directory. Extract the ZIP first if you downloaded a workflow artifact. To verify the download and install the RPM, run:
+- Fedora uses the [desktop RPM](docs/GUIDE.md#fedora-rpm-preview).
+- Ubuntu uses the [desktop DEB](docs/GUIDE.md#install-the-ubuntu-preview).
 
-```sh
-sha256sum --check ./*.rpm.sha256 && sudo dnf install ./*.rpm
-```
-
-The preview RPM is unsigned. See the [Fedora installation guide](docs/GUIDE.md#fedora-rpm-preview) for signature-policy troubleshooting, upgrades, and removal. Ubuntu 24.04 amd64 users can [build a local Debian package](docs/GUIDE.md#install-the-ubuntu-preview).
+The optional [enhanced recorder](docs/GUIDE.md#enable-enhanced-tcp-and-udp-recording) adds eBPF recording for short TCP connections and UDP traffic.
 
 ## See your first recording
 
